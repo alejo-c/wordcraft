@@ -1,5 +1,40 @@
 # WordCraft TODO
 
+## Fix:
+
+error[E0308]: mismatched types
+   --> crates/ui-egui/src/canvas.rs:891:85
+    |
+891 |     cursor::paint_helix_cursorline(app, ui.painter(), layout, &rects, 1.0, focused, tokens);
+    |     ------------------------------ arguments to this function are incorrect         ^^^^^^ expected `&Tokens`, found `Arc<UiTokens>`
+    |
+    = note: expected reference `&theme::legacy::Tokens`
+                  found struct `std::sync::Arc<UiTokens>`
+note: function defined here
+   --> crates/ui-egui/src/canvas/cursor.rs:17:15
+    |
+ 17 | pub(super) fn paint_helix_cursorline(
+    |               ^^^^^^^^^^^^^^^^^^^^^^
+...
+ 24 |     tokens: &crate::theme::Tokens,
+    |     -----------------------------
+
+error[E0308]: mismatched types
+   --> crates/ui-egui/src/canvas.rs:892:53
+    |
+892 |     crate::spotlight::show(app, ui, layout, &rects, &out.layout.bands);
+    |     ----------------------                          ^^^^^^^^^^^^^^^^^ expected `&[(f32, f32)]`, found `&Vec<(f64, f64)>`
+    |     |
+    |     arguments to this function are incorrect
+    |
+    = note: expected reference `&[(f32, f32)]`
+               found reference `&std::vec::Vec<(f64, f64)>`
+note: function defined here
+   --> crates/ui-egui/src/spotlight.rs:97:15
+    |
+ 97 | ...fn show(app: &crate::WordApp, ui: &Ui, layout: &DocLayout, rects: &[Rect], bands: &[(f32, f32)]) {
+    |       ^^^^                                                                    --------------------
+
 ## Deferred / low priority
 
 - Investigate the quality gate failures tracked in docs/roadmap.md, including Fit One Page, continuous-view navigation, ODT frame anchoring and language-pack rules.
