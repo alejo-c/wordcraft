@@ -29,7 +29,7 @@ pub use host::show;
 pub(crate) use inspector::describe_props;
 use inspector::inspector;
 use nav::nav;
-use side::{clipboard, styles};
+use side::{clipboard, styles, styles_menu};
 pub(crate) use state::float_rect;
 #[cfg(test)]
 use state::pane_state;
@@ -185,6 +185,12 @@ impl PaneContent<Pane> for Content<'_, '_> {
     fn body(&mut self, pane: &Pane, ui: &mut Ui, _cx: &mut craft::ui::contract::BodyCx<'_>) {
         let mut app = self.app.borrow_mut();
         pane_body(&mut app, ui, *pane);
+    }
+
+    fn menu(&mut self, pane: &Pane, ui: &mut Ui, _cx: &mut craft::ui::contract::BodyCx<'_>) {
+        if *pane == Pane::Styles {
+            styles_menu(ui);
+        }
     }
 }
 

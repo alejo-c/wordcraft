@@ -410,6 +410,7 @@ fn check_formatting(s: &Session, id: &str, params: &Value) -> Result<(), CmdErro
                 | "tools.updateStyles"
                 // Copies style definitions in from another file, locked flags included (#3692).
                 | "styles.copyFrom"
+                | "styles.importCustom"
         )
         // Attach Template updates the styles from it when asked (`linkStyles` is only a setting).
         || (id == "tools.attachTemplate" && p::bool(params, "update") == Some(true));

@@ -298,3 +298,83 @@ fn headings_show_their_list_numbers() {
     let texts: Vec<String> = nav_headings(&doc).into_iter().map(|(_, _, t)| t).collect();
     assert_eq!(texts, ["1. Intro", "1.1. Scope", "1.3. Terms", "2. Method", "Appendix"]);
 }
+
+/// The Styles pane's three-dots options menu offers "Import Custom Paragraph Styles…", which
+/// browses for a file and imports its custom paragraph styles and their configuration.
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn styles_pane_options_menu_imports_custom_paragraph_styles() {
+    use craft::host::{AppInfo, Host, PickKind, Picked, ScriptedFiles};
+    use egui_kittest::kittest::{NodeT, Queryable};
+    use std::sync::Arc;
+    use wordcraft_doc::props::{CharProps, ParaProps, Rgb, TextColor};
+    use wordcraft_doc::styles::{Style, StyleKind};
+
+    let mut source = wordcraft_doc::Document::new();
+    Arc::make_mut(&mut source.styles).upsert(Style {
+        id: "Aside".into(),
+        name: "Aside".into(),
+        kind: StyleKind::Paragraph,
+        based_on: Some("Normal".into()),
+        para: ParaProps { indent_left: Some(28.0), space_before: Some(12.0), ..Default::default() },
+        chr: CharProps { italic: Some(true), size: Some(11.0), color: Some(TextColor::Rgb(Rgb(0x33, 0x44, 0x55))), ..Default::default() },
+        quick: true,
+        ..Default::default()
+    });
+    let dir = std::env::temp_dir().join(format!("wordcraft-styles-pane-import-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("Styles.docx");
+    wordcraft_engine::io::save_path(&file, &source).unwrap();
+
+    let files = Arc::new(ScriptedFiles::held());
+    let host = Host::builder(AppInfo { id: "wordcraft-test", name: "WordCraft", version: "0" }).files(files.clone()).build();
+    let mut app = crate::WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Hello")), crate::Services::default())
+        .with_host(Arc::new(host));
+    app.run("view.stylesPane", serde_json::json!({"value": true})).unwrap();
+    let mut h = crate::test_harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_eframe(|_| app);
+    h.run_steps(4);
+
+    // Open the Styles pane's three-dots options menu ("More actions") and click the import entry.
+    let more = h.get_all_by_label("More actions").max_by(|a, b| a.rect().right().total_cmp(&b.rect().right())).expect("Styles pane options button");
+    more.click();
+    h.run_steps(3);
+    let item = h.get_by_label("Import Custom Paragraph Styles…");
+    assert!(!item.accesskit_node().is_disabled());
+    item.click();
+    h.run_steps(3);
+
+    let req = files.requests().pop().expect("file picker opened");
+    assert_eq!(req.kind, PickKind::Open);
+    assert_eq!(req.purpose, "styles");
+    assert!(req.filters.iter().flat_map(|f| f.extensions.iter()).any(|ext| ext == "docx"));
+
+    files.answer(Picked::Paths(vec![file]));
+    h.run_steps(4);
+
+    let imported = h.state().session.doc.styles.get("Aside").expect("custom paragraph style imported");
+    assert_eq!(imported.para.indent_left, Some(28.0));
+    assert_eq!(imported.para.space_before, Some(12.0));
+    assert_eq!(imported.chr.italic, Some(true));
+    assert_eq!(imported.chr.size, Some(11.0));
+    assert!(h.query_by_label("Aside").is_some(), "imported style appears in the Styles pane");
+
+    // Read-only protection disables the import option in the Styles pane menu.
+    h.state_mut().run("review.restrict", serde_json::json!({"mode": "readOnly"})).unwrap();
+    h.run_steps(3);
+    let more = h.get_all_by_label("More actions").max_by(|a, b| a.rect().right().total_cmp(&b.rect().right())).expect("Styles pane options button");
+    more.click();
+    h.run_steps(3);
+    assert!(h.get_by_label("Import Custom Paragraph Styles…").accesskit_node().is_disabled());
+
+    // Other panes (such as Comments) do not show the Styles import item in their options menu.
+    h.state_mut().run("view.stylesPane", serde_json::json!({"value": false})).unwrap();
+    h.state_mut().run("view.commentsPane", serde_json::json!({"value": true})).unwrap();
+    h.run_steps(4);
+    let more = h.get_all_by_label("More actions").max_by(|a, b| a.rect().right().total_cmp(&b.rect().right())).expect("Comments pane options button");
+    more.click();
+    h.run_steps(3);
+    assert!(h.query_by_label("Import Custom Paragraph Styles…").is_none());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

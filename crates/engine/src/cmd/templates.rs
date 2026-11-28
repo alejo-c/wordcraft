@@ -51,6 +51,8 @@ pub fn specs() -> Vec<CommandSpec> {
             .pure(),
         CommandSpec::new("styles.copyFrom", "Copy Styles", "View › Templates › Organizer", copy_from)
             .params(r#"{"path": string, "data"?: base64, "styles": [name or id]} → {"added", "replaced", "skipped"}"#),
+        CommandSpec::new("styles.importCustom", "Import Custom Paragraph Styles…", "Home › Styles", import_custom)
+            .params(r#"{"path"?: string, "data"?: base64} → {"added", "replaced", "skipped", "paragraphStyles": {"added", "replaced", "skipped"}} (no path or data: pick a file)"#),
         CommandSpec::new("styles.rename", "Rename Style", "View › Templates › Organizer", rename)
             .params(r#"{"style": string (name or id; custom styles only), "name": string}"#),
     ]
@@ -157,6 +159,56 @@ fn copy_from(s: &mut Session, v: &Value) -> CmdResult {
     }
     let report = copy_styles(&mut s.doc, &src, &ids);
     touch_all(s);
+    Ok(report)
+}
+
+/// Import every custom paragraph style (and its configuration: formatting, inheritance, next style,
+/// linked character style and list numbering) from another document or template. With neither
+/// `path` nor `data`, asks the UI to show a file picker without modifying the document.
+fn import_custom(s: &mut Session, v: &Value) -> CmdResult {
+    let path = p::str(v, "path").or_else(|| p::str(v, "name"));
+    let data = p::str(v, "data");
+    if path.is_none() && data.is_none() {
+        s.push_ui_request(json!({"open": "importCustomStyles"}));
+        return Ok(json!({"pending": true}));
+    }
+    let path = path.map(str::trim).filter(|x| !x.is_empty()).ok_or_else(|| CmdError::Params("`path` is required".into()))?;
+    let base = s.path.clone();
+    let src = load_other(path, data, base.as_deref())?;
+    let ids: Vec<String> =
+        src.styles.styles.iter().filter(|st| st.kind == StyleKind::Paragraph && !st.builtin).take(MAX_COPY).map(|st| st.id.clone()).collect();
+    if ids.is_empty() {
+        return Ok(json!({
+            "added": [],
+            "replaced": [],
+            "skipped": [],
+            "paragraphStyles": {"added": [], "replaced": [], "skipped": []},
+        }));
+    }
+    let custom_names: HashSet<String> = ids.iter().filter_map(|id| src.styles.get(id)).map(|st| st.name.to_ascii_lowercase()).collect();
+    let mut report = copy_styles(&mut s.doc, &src, &ids);
+    let filter_names = |key: &str| -> Vec<String> {
+        report
+            .get(key)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .filter(|name| custom_names.contains(&name.to_ascii_lowercase()))
+            .map(str::to_string)
+            .collect()
+    };
+    let para_added = filter_names("added");
+    let para_replaced = filter_names("replaced");
+    let para_skipped = filter_names("skipped");
+    let changed = report.get("added").and_then(Value::as_array).is_some_and(|a| !a.is_empty())
+        || report.get("replaced").and_then(Value::as_array).is_some_and(|a| !a.is_empty());
+    if changed {
+        touch_all(s);
+    }
+    if let Some(o) = report.as_object_mut() {
+        o.insert("paragraphStyles".into(), json!({"added": para_added, "replaced": para_replaced, "skipped": para_skipped}));
+    }
     Ok(report)
 }
 
@@ -347,7 +399,7 @@ pub fn copy_styles(doc: &mut Document, src: &Document, ids: &[String]) -> Value 
             }
         };
         let builtin = doc.styles.get(&target).is_some_and(|d| d.builtin) || st.builtin;
-        Arc::make_mut(&mut doc.styles).upsert(Style { id: target.clone(), builtin, ..st.clone() });
+        Arc::make_mut(&mut doc.styles).upsert(Style { id: target.clone(), builtin, para_change: None, chr_change: None, ..st.clone() });
         map.insert(st.id.clone(), target.clone());
         order.push((st.id.clone(), target));
     }
@@ -578,5 +630,155 @@ mod tests {
         assert_eq!(local_path("T.dotx", Some(Path::new("//?/C:/docs/Letter.docx"))), Some(PathBuf::from("//?/C:/docs/T.dotx")));
         assert_eq!(percent_decode("100%"), "100%");
         assert_eq!(percent_decode("%zz%4"), "%zz%4");
+    }
+
+    fn rich_custom_source() -> Document {
+        use wordcraft_doc::props::{Align, Border, BorderStyle, Borders, LineSpacing, ParaProps, Rgb, TabAlign, TabLeader, TabStop, TextColor};
+
+        let mut src = template();
+        if let Some(b) = Arc::make_mut(&mut src.styles).get_mut("Box") {
+            b.para = ParaProps {
+                align: Some(Align::Justify),
+                indent_left: Some(24.0),
+                indent_first: Some(-12.0),
+                space_before: Some(10.0),
+                space_after: Some(6.0),
+                line_spacing: Some(LineSpacing::Multiple(1.4)),
+                keep_next: Some(true),
+                keep_lines: Some(true),
+                borders: Some(Borders {
+                    left: Some(Border { style: BorderStyle::Single, width: 1.5, color: Some(Rgb(0x22, 0x55, 0x88)), space: 4.0 }),
+                    ..Default::default()
+                }),
+                shading: Some(Rgb(0xF0, 0xF4, 0xF8)),
+                tabs: Some(vec![TabStop { pos: 72.0, align: TabAlign::Center, leader: TabLeader::Dot }]),
+                ..Default::default()
+            };
+            b.quick = true;
+            b.priority = Some(42);
+        }
+        if let Some(c) = Arc::make_mut(&mut src.styles).get_mut("Callout") {
+            c.next = Some("Box".into());
+            c.linked = Some("CalloutChar".into());
+            c.chr.font = Some("Georgia".into());
+            c.chr.size = Some(13.0);
+            c.chr.color = Some(TextColor::Rgb(Rgb(0x11, 0x33, 0x55)));
+            c.quick = true;
+        }
+        Arc::make_mut(&mut src.styles).upsert(Style {
+            id: "CalloutChar".into(),
+            name: "Callout Char".into(),
+            kind: StyleKind::Character,
+            linked: Some("Callout".into()),
+            chr: CharProps { italic: Some(true), ..Default::default() },
+            ..Default::default()
+        });
+        // Unrelated custom character and table styles must not be imported.
+        Arc::make_mut(&mut src.styles).upsert(Style {
+            id: "SoloChar".into(),
+            name: "Solo Char".into(),
+            kind: StyleKind::Character,
+            chr: CharProps { bold: Some(true), ..Default::default() },
+            ..Default::default()
+        });
+        Arc::make_mut(&mut src.styles).upsert(Style {
+            id: "CustomTable".into(),
+            name: "Custom Table".into(),
+            kind: StyleKind::Table,
+            ..Default::default()
+        });
+        src
+    }
+
+    fn assert_imported_config(doc: &Document) {
+        use wordcraft_doc::props::{Align, LineSpacing, Rgb, TextColor};
+
+        assert!(doc.styles.get("SoloChar").is_none(), "unlinked custom character styles are skipped");
+        assert!(doc.styles.get("CustomTable").is_none(), "custom table styles are skipped");
+
+        let box_style = doc.styles.get("Box").unwrap();
+        assert!(!box_style.builtin && box_style.quick && box_style.priority == Some(42));
+        assert_eq!((box_style.para.align, box_style.para.indent_left, box_style.para.indent_first), (Some(Align::Justify), Some(24.0), Some(-12.0)));
+        assert_eq!(
+            (box_style.para.space_before, box_style.para.space_after, box_style.para.line_spacing),
+            (Some(10.0), Some(6.0), Some(LineSpacing::Multiple(1.4)))
+        );
+        assert_eq!(
+            (box_style.para.keep_next, box_style.para.keep_lines, box_style.para.shading),
+            (Some(true), Some(true), Some(Rgb(0xF0, 0xF4, 0xF8)))
+        );
+        assert!(box_style.para.borders.is_some() && box_style.para.tabs.as_ref().map(Vec::len) == Some(1));
+
+        let callout = doc.styles.get("Callout").unwrap();
+        assert_eq!(
+            (callout.based_on.as_deref(), callout.next.as_deref(), callout.linked.as_deref()),
+            (Some("Box"), Some("Box"), Some("CalloutChar"))
+        );
+        assert!(doc.styles.get("CalloutChar").is_some(), "linked character partner came along");
+        assert_eq!(
+            (callout.chr.font.as_deref(), callout.chr.size, callout.chr.italic, callout.chr.color),
+            (Some("Georgia"), Some(13.0), Some(true), Some(TextColor::Rgb(Rgb(0x11, 0x33, 0x55))))
+        );
+
+        let steps = doc.styles.get("Steps").unwrap().para.numbering.unwrap();
+        assert!(doc.numbering.nums.iter().any(|n| n.id == steps.num), "style numbering copied");
+    }
+
+    #[test]
+    fn import_custom_paragraph_styles_keeps_configuration_and_undoes() {
+        let mut src = rich_custom_source();
+        let path = save("import-custom", &src);
+        let p = path.to_string_lossy().to_string();
+        let mut s = Session::new(Document::new());
+        let before = s.doc.styles.clone();
+        let orig_h1_size = s.doc.styles.get("Heading1").unwrap().chr.size;
+
+        // Without path or data, asks the UI to browse without dirtying the document.
+        let pending = s.run("styles.importCustom", &json!({})).unwrap();
+        assert_eq!(pending["pending"], true);
+        assert!(s.ui_requests.iter().any(|r| r["open"] == "importCustomStyles"));
+        assert!(!s.dirty && s.undo_depth() == 0);
+        s.ui_requests.clear();
+
+        // Importing brings in all custom paragraph styles and their full configuration.
+        let r = s.run("styles.importCustom", &json!({"path": p})).unwrap();
+        let para_added = r["paragraphStyles"]["added"].as_array().unwrap();
+        assert_eq!(para_added.len(), 3, "{r}");
+        for name in ["Box", "Callout", "Steps"] {
+            assert!(para_added.iter().any(|v| v == name), "missing {name} in {r}");
+        }
+        assert_eq!(s.doc.styles.get("Heading1").unwrap().chr.size, orig_h1_size, "built-in styles stay untouched");
+        assert_imported_config(&s.doc);
+
+        // Re-importing from base64 data updates existing custom styles in place.
+        if let Some(c) = Arc::make_mut(&mut src.styles).get_mut("Callout") {
+            c.chr.size = Some(15.0);
+        }
+        let data = crate::cmd::insert::base64_encode(&wordcraft_docx::write(&src).unwrap());
+        let r2 = s.run("styles.importCustom", &json!({"path": "Updated.docx", "data": data})).unwrap();
+        assert_eq!(r2["paragraphStyles"]["added"], json!([]));
+        assert_eq!(r2["paragraphStyles"]["replaced"].as_array().unwrap().len(), 3, "{r2}");
+        assert_eq!(s.doc.styles.get("Callout").unwrap().chr.size, Some(15.0));
+
+        // Undo reverts each import in one step.
+        s.run("edit.undo", &json!({})).unwrap();
+        assert_eq!(s.doc.styles.get("Callout").unwrap().chr.size, Some(13.0));
+        s.run("edit.undo", &json!({})).unwrap();
+        assert_eq!(s.doc.styles, before);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn import_custom_paragraph_styles_handles_empty_and_invalid_files() {
+        let mut clean = Session::new(Document::new());
+        let plain_data = crate::cmd::insert::base64_encode(&wordcraft_docx::write(&Document::new()).unwrap());
+        let empty = clean.run("styles.importCustom", &json!({"path": "Plain.docx", "data": plain_data})).unwrap();
+        assert_eq!(empty["paragraphStyles"]["added"], json!([]));
+        assert_eq!(empty["paragraphStyles"]["replaced"], json!([]));
+        assert!(!clean.dirty && clean.undo_depth() == 0);
+
+        for params in [json!({"path": ""}), json!({"path": "notes.txt"}), json!({"path": "//evil.example/share/T.docx"})] {
+            assert!(clean.run("styles.importCustom", &params).is_err(), "{params}");
+        }
     }
 }

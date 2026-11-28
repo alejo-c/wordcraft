@@ -740,8 +740,17 @@ fn show_reading(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: R
     let mut state = std::mem::take(&mut app.canvas.reading);
     let source = source::WordPages::new(app, layout, false, None);
     let out = ReadingView::new(tl!("Document"), &source, &mut state, paper).zoom(zoom).show_at(ui, columns);
+    // The page-turn row sits at the bottom right, as in v0.19.1 (the far end, so the bottom left in a right-to-left UI),
+    // the page view's side margin in from the edge.
+    let margin = Env::of(ui).tokens.space.inset.page_side;
+    let footer = footer.shrink2(egui::vec2(margin, 0.0));
+    let far = if crate::i18n::current().rtl() {
+        egui::Layout::left_to_right(egui::Align::Center)
+    } else {
+        egui::Layout::right_to_left(egui::Align::Center)
+    };
     let nav = ui
-        .scope_builder(egui::UiBuilder::new().max_rect(footer), |ui| {
+        .scope_builder(egui::UiBuilder::new().max_rect(footer).layout(far), |ui| {
             ReadingNav::new(&mut state, layout.pages.len()).position(true).action(tl!("Edit Document")).show(ui)
         })
         .inner;
@@ -1059,9 +1068,10 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
     let focused = app.canvas.focused(ui.ctx()) && ui.input(|i| i.focused);
     let relative_origin = cursor::relative_line_origin(app, layout, focused);
     cursor::paint_helix_line_numbers(app, ui, layout, &out.pages, view_rect, dim_body, relative_origin);
-    let tokens = crate::theme::Tokens::get(ui.ctx());
+    let accent = Env::of(ui).tokens.color.accent.solid;
+    let accent = Color32::from_rgb(accent.0[0], accent.0[1], accent.0[2]);
     let clipped_painter = ui.painter().with_clip_rect(view_rect);
-    cursor::paint_helix_cursorline(app, &clipped_painter, layout, &rects, 1.0, focused, &tokens);
+    cursor::paint_helix_cursorline(app, &clipped_painter, layout, &rects, 1.0, focused, accent);
     if crate::keys::helix::block_caret(app)
         && let Some(c) = layout.caret_on(&wordcraft_engine::cmd::helix::cursor(&app.session), app.session.page_hint)
         && let (Some(page), Some(rect)) = (layout.pages.get(c.page), rects.get(c.page))

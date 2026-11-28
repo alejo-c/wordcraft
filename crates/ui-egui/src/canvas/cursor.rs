@@ -112,7 +112,7 @@ pub(super) fn paint_helix_cursorline(
     rects: &[egui::Rect],
     scale: f32,
     focused: bool,
-    tokens: &crate::theme::Tokens,
+    accent: Color32,
 ) {
     if !focused
         || !app.ui.helix_editing
@@ -135,7 +135,7 @@ pub(super) fn paint_helix_cursorline(
             egui::pos2(rect.left() + line.left * scale, rect.top() + line.top * scale),
             egui::pos2(rect.left() + line.right * scale, rect.top() + line.bottom * scale),
         );
-        painter.rect_filled(band, 0.0, tokens.accent.gamma_multiply(0.13));
+        painter.rect_filled(band, 0.0, accent.gamma_multiply(0.13));
     }
 }
 

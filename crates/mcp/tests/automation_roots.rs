@@ -107,6 +107,7 @@ fn commands_that_read_a_path_are_held_to_the_read_root() {
         ("styles.organizer", json!({"path": s(&base.join("outside/t.docx"))})),
         ("tools.updateStyles", json!({"path": s(&base.join("outside/t.docx"))})),
         ("styles.copyFrom", json!({"path": s(&base.join("outside/t.docx")), "styles": ["Heading 1"]})),
+        ("styles.importCustom", json!({"path": s(&base.join("outside/t.docx"))})),
     ] {
         let (error, text) = run(&mut server, command, params);
         assert!(error && text.contains("outside the read root"), "{command}: {text}");
