@@ -152,6 +152,9 @@ fn formatting_restriction_refuses_attach_template_update() {
     let e = s.run("styles.copyFrom", &json!({"path": "Report.dotx", "styles": ["Heading 1"], "data": data})).unwrap_err().to_string();
     assert!(e.contains("formatting is limited"), "{e}");
     assert_eq!(s.doc, before);
+    let e = s.run("styles.importCustom", &json!({"path": "Report.dotx", "data": data})).unwrap_err().to_string();
+    assert!(e.contains("formatting is limited"), "{e}");
+    assert_eq!(s.doc, before);
     s.run("tools.attachTemplate", &json!({"path": "Report.dotx"})).unwrap();
     assert_eq!(s.doc.settings.attached_template.as_deref(), Some("Report.dotx"));
 }

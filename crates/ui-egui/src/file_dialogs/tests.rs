@@ -531,6 +531,7 @@ fn each_purpose_asks_with_its_filters_and_name() {
         Row { what: "open", ask: |a| a.open_dialog(), kind: PickKind::Open, purpose: "document", ext: None, directory: false },
         Row { what: "picture", ask: |a| a.pick_picture(), kind: PickKind::Open, purpose: "picture", ext: None, directory: false },
         Row { what: "font", ask: |a| a.pick_font(), kind: PickKind::OpenMany, purpose: "font", ext: None, directory: false },
+        Row { what: "styles", ask: |a| a.pick_import_styles(), kind: PickKind::Open, purpose: "styles", ext: None, directory: false },
         Row {
             what: "recipients",
             ask: |a| {
@@ -992,4 +993,49 @@ fn entries_expose_names_selection_and_picking() {
 
     let answer = h.state_mut().dialog_host.take::<FileChooser>();
     assert_eq!(answer, Some(DialogResult::Ok(Answer::Paths(vec![PathBuf::from("/d/chapter.docx")]))));
+}
+
+#[test]
+fn import_custom_styles_picker_handles_contents_cancel_and_status() {
+    use wordcraft_doc::props::CharProps;
+    use wordcraft_doc::styles::{Style, StyleKind};
+
+    let (mut a, files) = async_app();
+    // Cancelling leaves the document untouched.
+    a.run("styles.importCustom", json!({})).unwrap();
+    assert_eq!(request(&files, 0).purpose, "styles");
+    answer(&files, None);
+    assert_eq!(a.poll_file_dialog().unwrap().unwrap()["cancelled"], true);
+    assert!(!a.session.dirty);
+
+    // A web picker answers with file bytes (`Picked::Contents`).
+    let mut src = wordcraft_doc::Document::new();
+    Arc::make_mut(&mut src.styles).upsert(Style {
+        id: "Note".into(),
+        name: "Note".into(),
+        kind: StyleKind::Paragraph,
+        based_on: Some("Normal".into()),
+        chr: CharProps { bold: Some(true), ..Default::default() },
+        quick: true,
+        ..Default::default()
+    });
+    let bytes = wordcraft_engine::io::save_bytes("Notes.docx", &src).unwrap();
+    a.run("styles.importCustom", json!({})).unwrap();
+    files.answer(Picked::Contents(vec![("Notes.docx".into(), bytes.clone())]));
+    a.poll_file_dialog().unwrap().unwrap();
+    assert_eq!(a.session.doc.styles.get("Note").and_then(|s| s.chr.bold), Some(true));
+    assert!(status_text(&a).contains("Imported 1 custom paragraph style"), "{}", status_text(&a));
+
+    // Re-importing the same style reports it as updated.
+    a.run("styles.importCustom", json!({})).unwrap();
+    files.answer(Picked::Contents(vec![("Notes.docx".into(), bytes)]));
+    a.poll_file_dialog().unwrap().unwrap();
+    assert!(status_text(&a).contains("Updated 1 custom paragraph style"), "{}", status_text(&a));
+
+    // A document with no custom paragraph styles says so clearly.
+    let plain = wordcraft_engine::io::save_bytes("Plain.docx", &wordcraft_doc::Document::new()).unwrap();
+    a.run("styles.importCustom", json!({})).unwrap();
+    files.answer(Picked::Contents(vec![("Plain.docx".into(), plain)]));
+    a.poll_file_dialog().unwrap().unwrap();
+    assert!(status_text(&a).contains("No custom paragraph styles"), "{}", status_text(&a));
 }

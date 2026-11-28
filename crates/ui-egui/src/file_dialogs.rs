@@ -22,6 +22,8 @@ const MAX_FONTS_PER_PICK: usize = 2000;
 pub const PICTURES: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "wmf", "emf"];
 const DOCUMENTS: &[&str] =
     &["docx", "docm", "dotx", "dotm", "doc", "dot", "odt", "ott", "fodt", "rtf", "txt", "md", "html", "htm", "mht", "mhtml", "tex", "json", "xml"];
+const STYLE_FILES: &[&str] =
+    &["docx", "docm", "dotx", "dotm", "doc", "dot", "odt", "ott", "fodt", "rtf", "html", "htm", "mht", "mhtml", "xml", "json"];
 
 /// The file types Open offers, as (label, extensions; `*` is any file): pictures for Insert/Change
 /// Picture, recipient lists for Select Recipients › Use an Existing List…, documents otherwise.
@@ -31,6 +33,11 @@ pub fn open_filters(purpose: &str) -> &'static [(&'static str, &'static [&'stati
         "font" => &[("Fonts", wordcraft_fonts::FONT_FILE_EXTS)],
         "sources" => &[("Word sources", &["xml"]), ("All files", &["*"])],
         "recipients" => &[("Recipient lists", wordcraft_engine::cmd::mailings::RECIPIENT_EXTENSIONS), ("All files", &["*"])],
+        "styles" => &[
+            ("Documents and templates", STYLE_FILES),
+            ("Word documents and templates", &["docx", "docm", "dotx", "dotm", "doc", "dot"]),
+            ("All files", &["*"]),
+        ],
         _ => &[("Documents", DOCUMENTS), ("Word document", &["docx"]), ("All files", &["*"])],
     }
 }
@@ -74,6 +81,8 @@ pub(crate) enum AfterPick {
     /// document through Manage Sources (#2640).
     #[cfg(not(target_arch = "wasm32"))]
     Sources,
+    /// Import custom paragraph styles (and their configuration) from the picked document or template.
+    ImportStyles,
 }
 
 /// What to do once Save As has written the document.
@@ -213,6 +222,7 @@ impl WordApp {
                     }
                     AfterPick::Picture => self.insert_or_change_picture(json!({"data": data})),
                     AfterPick::Recipients => self.load_recipients(json!({"path": name, "data": data})),
+                    AfterPick::ImportStyles => self.import_custom_styles(json!({"path": name, "data": data})),
                     _ => Err("this kind of pick answers with a path".into()),
                 }
             }
@@ -297,6 +307,10 @@ impl WordApp {
             AfterPick::Recipients => {
                 let Some(path) = picked else { return Ok(json!({"cancelled": true})) };
                 self.load_recipients(json!({"path": path}))
+            }
+            AfterPick::ImportStyles => {
+                let Some(path) = picked else { return Ok(json!({"cancelled": true})) };
+                self.import_custom_styles(json!({"path": path}))
             }
             AfterPick::Export { ext } => {
                 let Some(mut path) = picked else {
@@ -518,6 +532,50 @@ impl WordApp {
     pub(crate) fn pick_font(&mut self) {
         let req = with_open_filters(PickRequest::open_many("font"), "font");
         let _ = self.ask_file(req, AfterPick::Font);
+    }
+
+    /// The picker request for importing custom paragraph styles from another document or template.
+    pub(crate) fn styles_request() -> PickRequest {
+        with_open_filters(PickRequest::open("styles"), "styles")
+    }
+
+    /// Pick a document or template to import custom paragraph styles from.
+    pub(crate) fn pick_import_styles(&mut self) {
+        let _ = self.ask_file(Self::styles_request(), AfterPick::ImportStyles);
+    }
+
+    /// Run `styles.importCustom` and report what was imported on the status bar.
+    fn import_custom_styles(&mut self, params: Value) -> Result<Value, String> {
+        let r = self.run("styles.importCustom", params);
+        if let Ok(v) = &r {
+            let group = v.get("paragraphStyles").unwrap_or(v);
+            let count = |key: &str| group.get(key).and_then(Value::as_array).map_or(0, Vec::len);
+            let (added, replaced, skipped) = (count("added"), count("replaced"), count("skipped"));
+            let total = added + replaced;
+            let mut msg = match (added, replaced) {
+                (0, 0) if skipped > 0 => {
+                    if skipped == 1 {
+                        tl!("Skipped 1 conflicting style; no custom paragraph styles imported").to_string()
+                    } else {
+                        crate::i18n::fmt(tl!("Skipped {n} conflicting styles; no custom paragraph styles imported"), &[("n", &skipped.to_string())])
+                    }
+                }
+                (0, 0) => tl!("No custom paragraph styles in that file").to_string(),
+                (1, 0) => tl!("Imported 1 custom paragraph style").to_string(),
+                (a, 0) => crate::i18n::fmt(tl!("Imported {n} custom paragraph styles"), &[("n", &a.to_string())]),
+                (0, 1) => tl!("Updated 1 custom paragraph style").to_string(),
+                (0, u) => crate::i18n::fmt(tl!("Updated {n} custom paragraph styles"), &[("n", &u.to_string())]),
+                (a, u) => crate::i18n::fmt(
+                    tl!("Imported {n} custom paragraph styles ({added} added, {updated} updated)"),
+                    &[("n", &total.to_string()), ("added", &a.to_string()), ("updated", &u.to_string())],
+                ),
+            };
+            if total > 0 && skipped > 0 {
+                msg = crate::i18n::fmt(tl!("{imported}; {n} skipped"), &[("imported", &msg), ("n", &skipped.to_string())]);
+            }
+            self.status(msg);
+        }
+        r
     }
 
     /// Request loading local system installed fonts (web: queryLocalFonts).

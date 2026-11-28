@@ -6,8 +6,9 @@ use craft::ui::contract::{Bind, CollectionEvent, Entry, Props, SelectMode, Show,
 use craft::ui::display::Text;
 use craft::ui::layout_components::{Row, Stack};
 use craft::ui::list::{List, ListRow};
-use craft::ui::menu::Menu;
+use craft::ui::menu::{Menu, MenuItem};
 use craft::ui::primitives::IconSpec;
+use craft::ui::runtime::commands::CommandRef;
 use egui::Ui;
 use serde_json::{Value, json};
 
@@ -65,6 +66,11 @@ fn row_menu(
         ui.data_mut(|d| d.insert_temp(id, row));
     }
     menu.picked.map(|picked| (row, picked))
+}
+
+/// App rows of the Styles pane's options menu (three-dots button).
+pub(super) fn styles_menu(ui: &mut Ui) {
+    MenuItem::command(CommandRef::new("styles.importCustom")).label(tl!("Import Custom Paragraph Styles…").to_owned()).show(ui);
 }
 
 pub(super) fn styles(app: &mut WordApp, ui: &mut Ui) {

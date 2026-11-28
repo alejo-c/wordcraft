@@ -494,6 +494,7 @@ impl WordApp {
                 "exportPng" => self.export_dialog("png"),
                 "insertPicture" => self.pick_picture(),
                 "addFont" => self.pick_font(),
+                "importCustomStyles" if self.user_origin => self.pick_import_styles(),
                 "loadSystemFonts" => self.load_system_fonts(),
                 "print" => {
                     self.ui.backstage = true;
@@ -1005,6 +1006,7 @@ impl WordApp {
         let (request, after) = match purpose {
             "picture" => (PickRequest::open("picture"), file_dialogs::AfterPick::Picture),
             "recipients" => (Self::recipients_request(), file_dialogs::AfterPick::Recipients),
+            "styles" => (Self::styles_request(), file_dialogs::AfterPick::ImportStyles),
             "save" => {
                 // The same request as Browse…, with the save types of the name.
                 let name = self.default_save_name();
