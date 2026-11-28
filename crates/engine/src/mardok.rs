@@ -13,7 +13,6 @@ pub const FORMATS: [&str; 8] = ["json", "html", "scielo-xml", "scielo-markup", "
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Settings {
-    pub repository: PathBuf,
     pub journal: String,
     pub output_directory: Option<PathBuf>,
     pub formats: Vec<String>,
@@ -21,12 +20,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self {
-            repository: std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join("code/mardok"),
-            journal: String::new(),
-            output_directory: None,
-            formats: FORMATS.iter().map(|f| (*f).to_owned()).collect(),
-        }
+        Self { journal: String::new(), output_directory: None, formats: FORMATS.iter().map(|f| (*f).to_owned()).collect() }
     }
 }
 
@@ -34,11 +28,15 @@ impl Default for Settings {
 pub struct State {
     pub settings: Settings,
     pub open: bool,
-    pub logs: String,
     pub report: Value,
     pub action: Option<String>,
     pub input: Option<PathBuf>,
     pub outcome: Option<String>,
+    pub journals: Vec<String>,
+    #[cfg(not(target_arch = "wasm32"))]
+    journals_loaded: Option<std::time::Instant>,
+    #[cfg(not(target_arch = "wasm32"))]
+    log_file: Option<process::LogFile>,
     #[cfg(not(target_arch = "wasm32"))]
     job: Option<process::Job>,
 }
@@ -59,11 +57,85 @@ impl State {
         }
     }
 
+    pub fn log_path(&self) -> Option<&Path> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.log_file.as_ref().map(process::LogFile::path)
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            None
+        }
+    }
+
+    pub fn read_logs(&self) -> String {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            process::read_display_logs(self.log_file.as_ref())
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            String::new()
+        }
+    }
+
+    pub fn write_logs(&mut self, text: &str) -> Result<(), String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.log_file = Some(process::LogFile::write_temp(text)?);
+            Ok(())
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = text;
+            Ok(())
+        }
+    }
+
+    pub fn refresh_journals(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.journals = process::journals();
+            self.journals_loaded = Some(std::time::Instant::now());
+        }
+    }
+
+    pub fn available_journals(&mut self) -> &[String] {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            const TTL: std::time::Duration = std::time::Duration::from_secs(2);
+            if self.journals_loaded.is_none_or(|at| at.elapsed() >= TTL) {
+                self.refresh_journals();
+            }
+        }
+        &self.journals
+    }
+
+    pub fn set_journals(&mut self, journals: Vec<String>) {
+        self.journals = journals;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.journals_loaded = Some(std::time::Instant::now());
+        }
+    }
+
     pub fn output_directory(&self, input: &Path) -> Option<PathBuf> {
         if let Some(dir) = &self.settings.output_directory {
             return Some(dir.clone());
         }
-        Some(self.settings.repository.join("resources/journals").join(&self.settings.journal).join(input.file_stem()?))
+        if self.settings.journal.trim().is_empty() {
+            return None;
+        }
+        let stem = input.file_stem()?.to_string_lossy();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            Some(process::work_directory(&self.settings.journal, &stem))
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = stem;
+            None
+        }
     }
 
     pub fn article_json(&self, input: &Path) -> Option<PathBuf> {
@@ -105,9 +177,9 @@ impl State {
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("mardok.settings", "Mardok Settings", "Mardok › Article", settings)
-            .params(r#"{"repository"?: string, "journal"?: string, "output_directory"?: string|null, "formats"?: string[]}"#)
+            .params(r#"{"journal"?: string, "output_directory"?: string|null, "formats"?: string[]}"#)
             .pure(),
-        CommandSpec::new("mardok.panel", "Logs and Report", "Mardok › Results", panel).params(r#"{"value"?: bool}"#).pure(),
+        CommandSpec::new("mardok.panel", "Logs", "Mardok › Results", panel).params(r#"{"value"?: bool}"#).pure(),
         CommandSpec::new("mardok.parse", "Parse Article", "Mardok › Article", parse).when(parse_disabled).params(r#"{"wait"?: bool}"#).pure(),
         CommandSpec::new("mardok.semantic", "Validate Semantics", "Mardok › Validation", semantic)
             .when(validation_disabled)
@@ -129,11 +201,15 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
+pub(crate) fn valid_journal_name(journal: &str) -> bool {
+    journal.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
 fn external_disabled(s: &Session) -> Option<&'static str> {
     if cfg!(target_arch = "wasm32") {
         Some("Mardok requires the desktop app or native CLI")
     } else if crate::file_access::current().is_some() {
-        Some("Mardok's external process does not support automation filesystem confinement")
+        Some("Mardok does not support automation filesystem confinement")
     } else if s.mardok.busy() {
         Some("Mardok is running; read its status before starting another action")
     } else {
@@ -206,13 +282,9 @@ fn settings(s: &mut Session, v: &Value) -> CmdResult {
     if s.mardok.busy() && v.as_object().is_some_and(|v| !v.is_empty()) {
         return Err(CmdError::Disabled("Wait for Mardok before changing settings".into()));
     }
-    if let Some(value) = v.get("repository") {
-        let repository = value.as_str().ok_or_else(|| CmdError::Params("repository must be a path".into()))?;
-        settings.repository = expand_home(repository);
-    }
     if let Some(value) = v.get("journal") {
         let journal = value.as_str().ok_or_else(|| CmdError::Params("journal must be a string".into()))?.trim();
-        if !journal.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        if !valid_journal_name(journal) {
             return Err(CmdError::Params("journal must contain only letters, digits, hyphens or underscores".into()));
         }
         settings.journal = journal.into();
@@ -262,10 +334,13 @@ fn status(s: &mut Session, _: &Value) -> CmdResult {
     if crate::file_access::current().is_some() {
         return Err(CmdError::Disabled("Mardok results are unavailable to confined automation".into()));
     }
+    s.mardok.refresh_journals();
     let input = s.path.as_deref();
     Ok(json!({
         "busy": s.mardok.busy(), "action": s.mardok.action, "input": s.mardok.input,
-        "outcome": s.mardok.outcome, "logs": s.mardok.logs, "report": s.mardok.report,
+        "outcome": s.mardok.outcome, "log_file": s.mardok.log_path(), "logs": s.mardok.read_logs(),
+        "report": s.mardok.report,
+        "journals": s.mardok.journals,
         "output_directory": input.and_then(|p| s.mardok.output_directory(p)),
         "article_json": input.and_then(|p| s.mardok.article_json(p)),
         "xml_files": input.map(|p| s.mardok.xml_files(p)).unwrap_or_default(),

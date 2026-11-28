@@ -2,13 +2,14 @@ use craft::behavior::dock::{Layout, Node, SplitSize};
 use craft::behavior::{Axis, IconId};
 use craft::keymap::CommandRef;
 use craft::menu::{RibbonGroup, RibbonRow};
-use craft::ui::buttons::Button;
-use craft::ui::choice::{Checkbox, Segmented};
+use craft::ui::buttons::{Button, IconButton};
+use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, Entry, Gap, Props as _, Scroll, Show as _, ShowContainer as _, SizeLimits};
 use craft::ui::display::{Divider, Spinner, Text};
 use craft::ui::docking::tree::FrameRules;
 use craft::ui::docking::{SplitArea, SplitFramesCx as _};
 use craft::ui::layout_components::{Row, Stack};
+use craft::ui::pickers::Select;
 use craft::ui::sections::Section;
 use craft::ui::text::{SelectableText, TextField};
 use serde_json::{Value, json};
@@ -25,11 +26,19 @@ fn run(app: &mut WordApp, id: &str, params: Value) {
 pub(crate) fn ribbon(row: &mut RibbonRow<'_>, app: &mut WordApp) {
     row.group(RibbonGroup::new("Mardok Article", tl!("Article"), IconId::new("export").into()), |ui| {
         Stack::new().gap(Gap::Tight).show(ui, |ui, _| {
-            let mut journal = app.session.mardok.settings.journal.clone();
-            let before = journal.clone();
-            TextField::new(tl!("Journal"), Bind::bound(&mut journal)).placeholder(tl!("Journal acronym")).show(ui);
-            if journal != before {
-                run(app, "mardok.settings", json!({"journal": journal}));
+            let journals = app.session.mardok.available_journals().to_vec();
+            let current = app.session.mardok.settings.journal.clone();
+            let entries: Vec<Entry<String>> = journals.into_iter().map(|journal| Entry::new(journal.clone(), journal)).collect();
+            let placeholder = if entries.is_empty() { tl!("No journals found") } else { tl!("Journal acronym") };
+            let picked = Select::new(tl!("Journal"), Bind::given(current.clone()), &entries)
+                .id_salt("mardok-journal")
+                .placeholder(placeholder)
+                .enabled(!app.session.mardok.busy() && !entries.is_empty())
+                .show(ui);
+            if let Some(selected) = picked.value()
+                && selected != &current
+            {
+                run(app, "mardok.settings", json!({"journal": selected}));
             }
             action(ui, app, "mardok.parse", "Parse Article");
         });
@@ -71,7 +80,7 @@ pub(crate) fn ribbon(row: &mut RibbonRow<'_>, app: &mut WordApp) {
         action(ui, app, "mardok.xml", "Validate XML File…");
     });
     row.group(RibbonGroup::new("Mardok Results", tl!("Results"), IconId::new("info").into()), |ui| {
-        Button::command(CommandRef::with_params("mardok.panel", json!({"value": true}))).label(tl!("Logs and Report")).show(ui);
+        Button::command(CommandRef::with_params("mardok.panel", json!({"value": true}))).label(tl!("Logs")).show(ui);
     });
 }
 
@@ -139,24 +148,25 @@ pub(crate) fn show(app: &mut WordApp, ui: &mut egui::Ui, mut document: impl FnMu
 }
 
 fn results(app: &mut WordApp, ui: &mut egui::Ui) {
-    let tab_id = ui.scope_id().with("mardok-report-tab");
-    let mut report_tab = ui.ctx().data_mut(|data| data.get_temp::<bool>(tab_id).unwrap_or(false));
     Row::new().show(ui, |ui, _| {
-        Text::new(tl!("Mardok")).show(ui);
-        let views = [Entry::new(false, tl!("Logs")), Entry::new(true, tl!("Report"))];
-        Segmented::new(tl!("Logs and Report"), Bind::bound(&mut report_tab), &views).show(ui);
+        Text::new(tl!("Logs")).show(ui);
         if app.session.mardok.busy() {
             Spinner::new().show(ui);
             Text::new(tl!("Running…")).show(ui);
         } else if let Some(outcome) = &app.session.mardok.outcome {
             Text::new(tl!(outcome).to_string()).show(ui);
+            summary_counts(&app.session.mardok.report, ui);
         }
-        if Button::new(tl!("Close Mardok Panel")).show(ui).clicked() {
+        if IconButton::new(IconId::new("wordcraft.close"))
+            .label(tl!("Close Mardok Panel").to_string())
+            .tooltip(tl!("Close Mardok Panel"))
+            .show(ui)
+            .clicked()
+        {
             run(app, "mardok.panel", json!({"value": false}));
             app.canvas.focus_page_after_pass();
         }
     });
-    ui.ctx().data_mut(|data| data.insert_temp(tab_id, report_tab));
     Section::new(tl!("Mardok Settings")).initially_open(false).show(ui, |ui, _| settings(app, ui));
     if let Some(path) = &app.session.mardok.input {
         Text::new(format!("{}: {}", tl!("Input"), path.display())).show(ui);
@@ -172,75 +182,41 @@ fn results(app: &mut WordApp, ui: &mut egui::Ui) {
         }
     }
     Divider::horizontal().show(ui);
-    if report_tab {
-        report(app, ui);
-    } else {
-        Stack::new().id_salt("mardok-logs").fill().scroll(Scroll::both().anchored_end()).show(ui, |ui, _| {
-            SelectableText::new(tl!("Logs text"), &app.session.mardok.logs).mono().multiline().show(ui);
-        });
+    let logs = app.session.mardok.read_logs();
+    Stack::new().id_salt("mardok-logs").fill().scroll(Scroll::both().anchored_end()).show(ui, |ui, _| {
+        if logs.is_empty() && !app.session.mardok.busy() {
+            Text::new(tl!("Run a Mardok action to see its logs.")).show(ui);
+        } else {
+            SelectableText::new(tl!("Logs text"), &logs).mono().multiline().show(ui);
+        }
+    });
+}
+
+fn summary_counts(report: &Value, ui: &mut egui::Ui) {
+    if report.is_null() {
+        return;
+    }
+    let errors = report["errors"].as_u64().unwrap_or(0);
+    let warnings = report["warnings"].as_u64().unwrap_or(0);
+    if errors > 0 || warnings > 0 {
+        Text::new(format!("{}: {errors}", tl!("Errors"))).show(ui);
+        Text::new(format!("{}: {warnings}", tl!("Warnings"))).show(ui);
+    }
+    if report["truncated"] == true {
+        Text::new(tl!("Output was truncated.")).show(ui);
     }
 }
 
 fn settings(app: &mut WordApp, ui: &mut egui::Ui) {
     ui.add_enabled_ui(!app.session.mardok.busy(), |ui| {
         let settings = &app.session.mardok.settings;
-        let mut repository = settings.repository.to_string_lossy().into_owned();
         let mut directory = settings.output_directory.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-        let before = (repository.clone(), directory.clone());
-        TextField::new(tl!("Mardok repository"), Bind::bound(&mut repository)).show(ui);
+        let before = directory.clone();
         TextField::new(tl!("Existing article output directory"), Bind::bound(&mut directory)).show(ui);
-        Text::new(tl!("Parsing uses Mardok's output directory. The directory override locates existing results for validation.")).show(ui);
-        if (repository.clone(), directory.clone()) != before {
-            run(app, "mardok.settings", json!({"repository": repository, "output_directory": directory}));
+        Text::new(tl!("Parsing uses Mardok's production output directory. The directory override locates existing results for validation.")).show(ui);
+        if directory != before {
+            run(app, "mardok.settings", json!({"output_directory": directory}));
         }
-    });
-}
-
-fn report(app: &WordApp, ui: &mut egui::Ui) {
-    let report = &app.session.mardok.report;
-    if report.is_null() {
-        Text::new(tl!("Run a validation action to see its report.")).show(ui);
-        return;
-    }
-    Row::new().show(ui, |ui, _| {
-        Text::new(format!("{}: {}", tl!("Errors"), report["errors"].as_u64().unwrap_or(0))).show(ui);
-        Text::new(format!("{}: {}", tl!("Warnings"), report["warnings"].as_u64().unwrap_or(0))).show(ui);
-        if report["truncated"] == true {
-            Text::new(tl!("Output was truncated; this report is incomplete.")).show(ui);
-        }
-        if report["complete"] == false {
-            Text::new(tl!("No complete validation report was returned. See Logs for details.")).show(ui);
-        }
-        if report["process_success"] == false {
-            Text::new(tl!("Mardok exited with an error. See Logs for details.")).show(ui);
-        }
-    });
-    Stack::new().id_salt("mardok-report").fill().scroll(Scroll::both()).show(ui, |ui, _| {
-        if let Some(error) = report.get("error").and_then(Value::as_str) {
-            Text::new(error.to_owned()).show(ui);
-        }
-        if let Some(findings) = report["findings"].as_array() {
-            for finding in findings {
-                let severity = finding["severity"].as_str().unwrap_or_default();
-                let code = finding["code"].as_str().unwrap_or_default();
-                let message = finding["message"].as_str().unwrap_or_default();
-                let label = if code.is_empty() { format!("{}: {message}", tl!(severity)) } else { format!("{} {code}: {message}", tl!(severity)) };
-                SelectableText::new(label.clone(), &label).multiline().show(ui);
-                if let Some(file) = finding["file"].as_str() {
-                    let location = match (finding["line"].as_u64(), finding["column"].as_u64()) {
-                        (Some(line), Some(column)) => format!("{file}:{line}:{column}"),
-                        _ => file.to_owned(),
-                    };
-                    Text::new(location).show(ui);
-                }
-                Divider::horizontal().show(ui);
-            }
-        }
-        Section::new(tl!("Raw validation output")).initially_open(false).show(ui, |ui, _| {
-            if let Some(raw) = report["raw"].as_str() {
-                SelectableText::new(tl!("Raw validation output text"), raw).mono().multiline().show(ui);
-            }
-        });
     });
 }
 
@@ -295,10 +271,10 @@ mod tests {
     }
 
     #[test]
-    fn the_bottom_panel_keeps_its_report_and_closes_from_the_keyboard() {
+    fn journal_select_lists_discovered_acronyms_and_updates_settings_from_keyboard() {
         let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default());
-        app.run("mardok.panel", json!({"value": true})).unwrap();
-        app.session.mardok.report = json!({"errors": 1, "warnings": 0, "findings": [{"severity": "error", "message": "Missing article title"}]});
+        app.session.mardok.set_journals(vec!["alpha".into(), "reus".into()]);
+        app.run("ui.tab", json!({"tab": "Mardok"})).unwrap();
         let mut harness = crate::test_harness::builder().with_size(egui::vec2(1600.0, 1000.0)).build_ui_state(
             |ui, app: &mut WordApp| {
                 let ctx = ui.ctx().clone();
@@ -308,14 +284,39 @@ mod tests {
             app,
         );
         harness.run_steps(4);
-        harness.get_by_label("Report").click();
+        let select = harness.get_by_role_and_label(Role::ComboBox, "Journal");
+        select.focus();
+        harness.key_press(egui::Key::ArrowDown);
         harness.run_steps(4);
-        assert!(harness.query_by_label("error: Missing article title").is_some());
+        assert_eq!(harness.state().session.mardok.settings.journal, "alpha");
+        harness.key_press(egui::Key::ArrowDown);
+        harness.run_steps(4);
+        assert_eq!(harness.state().session.mardok.settings.journal, "reus");
+    }
+
+    #[test]
+    fn the_bottom_panel_reads_temp_logs_and_closes_from_the_keyboard() {
+        let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+        app.run("mardok.panel", json!({"value": true})).unwrap();
+        app.session.mardok.write_logs("[ERROR]\tMissing article title\n").unwrap();
+        app.session.mardok.outcome = Some("completed with findings".into());
+        app.session.mardok.report = json!({"complete": true, "errors": 1, "warnings": 0});
+        let mut harness = crate::test_harness::builder().with_size(egui::vec2(1600.0, 1000.0)).build_ui_state(
+            |ui, app: &mut WordApp| {
+                let ctx = ui.ctx().clone();
+                crate::test_harness::driver_logic(&ctx, app);
+                app.ui(ui);
+            },
+            app,
+        );
+        harness.run_steps(4);
+        assert!(harness.query_by_label("Report").is_none());
+        assert!(harness.state().session.mardok.read_logs().contains("Missing article title"));
         harness.get_by_role_and_label(Role::Button, "Close Mardok Panel").focus();
         harness.key_press(egui::Key::Enter);
         harness.run_steps(4);
         assert!(!harness.state().session.mardok.open);
-        assert!(!harness.state().session.mardok.report.is_null());
+        assert!(harness.state().session.mardok.log_path().is_some_and(|p| p.is_file()));
         assert!(harness.state().canvas.focused(&harness.ctx));
     }
 }

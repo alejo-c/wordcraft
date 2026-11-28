@@ -1,9 +1,11 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use mardok_core::format::{InputFormat, OutputFormat};
 use serde_json::json;
 
-use super::*;
+use super::{State, process};
+use crate::Session;
 
 struct Scratch(PathBuf);
 
@@ -76,38 +78,77 @@ fn invalid_settings_leave_existing_settings_unchanged() {
 }
 
 #[test]
-fn reports_keep_semantic_errors_even_when_the_process_exits_successfully() {
-    let report =
-        super::process::report("semantic", "\u{1b}[31m[ERROR]\u{1b}[0m\tMissing article title\n[WARNING]\tMissing DOI\n[OK]\tReferences checked\n");
+fn production_environment_uses_production_config_and_output_directories() {
+    assert!(matches!(mardok_core::config::detect_environment(), mardok_core::config::Environment::Production));
+    let journals_dir = process::journals_dir();
+    assert!(journals_dir.ends_with("mardok/journals"), "unexpected journals dir: {}", journals_dir.display());
+    let mut state = State::default();
+    let input = PathBuf::from("/tmp/1234.docx");
+    assert!(state.output_directory(&input).is_none());
+    state.settings.journal = "reus".into();
+    let expected = mardok_core::config::get_work_dir("reus", "1234");
+    assert_eq!(state.output_directory(&input), Some(expected.clone()));
+    assert!(!expected.starts_with("resources/journals"), "output directory should use production path: {}", expected.display());
+}
+
+#[test]
+fn journal_discovery_lists_sorted_valid_subdirectories_only() {
+    let scratch = Scratch::new();
+    std::fs::create_dir(scratch.0.join("reus")).unwrap();
+    std::fs::create_dir(scratch.0.join("alpha-1")).unwrap();
+    std::fs::create_dir(scratch.0.join(".hidden")).unwrap();
+    std::fs::create_dir(scratch.0.join("invalid name")).unwrap();
+    std::fs::write(scratch.0.join("plain-file"), "").unwrap();
+    assert_eq!(process::list_journals_in(&scratch.0), vec!["alpha-1".to_owned(), "reus".to_owned()]);
+}
+
+#[test]
+fn temp_log_file_is_read_on_demand_and_removed_when_replaced_or_dropped() {
+    let scratch = Scratch::new();
+    let xml = scratch.0.join("article.xml");
+    std::fs::write(&xml, "<article/>").unwrap();
+    let mut session = Session::new(wordcraft_doc::Document::new());
+    session.mardok.write_logs("first run output\n").unwrap();
+    let first_path = session.mardok.log_path().unwrap().to_path_buf();
+    assert!(first_path.is_file());
+    assert_eq!(session.mardok.read_logs(), "first run output\n");
+    let result = session.run("mardok.xml", &json!({"path": xml.to_string_lossy(), "wait": true})).unwrap();
+    assert!(!first_path.exists(), "previous temp log file should be deleted when a new action starts");
+    let second_path = PathBuf::from(result["log_file"].as_str().unwrap());
+    assert!(second_path.is_file());
+    drop(session);
+    assert!(!second_path.exists(), "temp log file should be deleted when session drops");
+}
+
+#[test]
+fn reports_keep_semantic_errors_without_duplicating_raw_output() {
+    let report = process::report("semantic", "\u{1b}[31m[ERROR]\u{1b}[0m\tMissing article title\n[WARNING]\tMissing DOI\n[OK]\tReferences checked\n");
     assert!(report["errors"].as_u64().unwrap() > 0);
     assert!(report["warnings"].as_u64().unwrap() > 0);
-    assert_eq!(report["findings"][0]["message"], "Missing article title");
-    assert!(!report["raw"].as_str().unwrap().contains('\u{1b}'));
+    assert!(report.get("raw").is_none());
+    assert!(report.get("findings").is_none());
 }
 
 #[test]
 fn missing_or_malformed_validation_reports_are_incomplete() {
-    assert_eq!(super::process::report("structure", "unexpected output")["complete"], false);
-    assert_eq!(super::process::report("structure", "")["complete"], false);
-    assert_eq!(super::process::report("structure", r#"{"findings":[42]}"#)["complete"], false);
-    assert_eq!(super::process::report("semantic", "")["complete"], false);
-    assert_eq!(super::process::report("references", "")["complete"], false);
-    let failure = super::process::report("structure", r#"{"file":"1234.xml","error":"Invalid XML"}"#);
-    assert_eq!(failure["findings"][0]["message"], "Invalid XML");
+    assert_eq!(process::report("structure", "unexpected output")["complete"], false);
+    assert_eq!(process::report("structure", "")["complete"], false);
+    assert_eq!(process::report("structure", r#"{"findings":[42]}"#)["complete"], false);
+    assert_eq!(process::report("semantic", "")["complete"], false);
+    assert_eq!(process::report("references", "")["complete"], false);
+    let failure = process::report("structure", r#"{"file":"1234.xml","error":"Invalid XML"}"#);
     assert!(failure["errors"].as_u64().unwrap() > 0);
 }
 
 #[test]
-fn structure_reports_preserve_file_locations_across_translations() {
+fn structure_reports_aggregate_counts_across_translations() {
     let first = json!({"file": "1234.xml", "errors": 1, "warnings": 0, "findings": [
         {"severity": "error", "code": "SPS-ID", "line": 5, "column": 2, "message": "Missing ID"}
     ]});
     let second = json!({"file": "1234-en.xml", "errors": 0, "warnings": 1, "findings": [
         {"severity": "warning", "code": "SPS-REF", "line": 9, "column": 1, "message": "Missing reference"}
     ]});
-    let report = super::process::report("structure", &format!("{first}\n{second}\n"));
-    assert_eq!(report["findings"][0]["file"], first["file"]);
-    assert_eq!(report["findings"][1]["line"], second["findings"][0]["line"]);
+    let report = process::report("structure", &format!("{first}\n{second}\n"));
     assert!(report["errors"].as_u64().unwrap() > 0 && report["warnings"].as_u64().unwrap() > 0);
 }
 
@@ -120,50 +161,49 @@ fn confined_automation_cannot_launch_mardok_or_read_its_results() {
         assert!(session.run("mardok.parse", &json!({})).is_err());
         assert!(session.run("mardok.xml", &json!({"path": "article.xml"})).is_err());
         assert!(session.run("mardok.status", &json!({})).is_err());
-        assert!(session.run("mardok.settings", &json!({"repository": "other"})).is_err());
+        assert!(session.run("mardok.settings", &json!({"journal": "other"})).is_err());
+        assert!(process::journals().is_empty());
     });
 }
 
 #[test]
-fn reference_validation_extracts_only_the_reference_array_and_removes_its_temporary_file() {
+fn reference_validation_targets_article_json_directly_in_memory() {
     let scratch = Scratch::new();
     let input = scratch.0.join("1234.docx");
     let directory = scratch.0.join("1234");
     std::fs::write(&input, "").unwrap();
     std::fs::create_dir(&directory).unwrap();
-    let references = json!([{"id": "R1", "title": "An original reference fixture"}]);
-    std::fs::write(directory.join("1234.json"), json!({"metadata": {}, "references": references}).to_string()).unwrap();
+    let json_path = directory.join("1234.json");
+    std::fs::write(&json_path, json!({"metadata": {}, "references": []}).to_string()).unwrap();
     let mut session = Session::new(wordcraft_doc::Document::new());
     session.path = Some(input);
     session.run("mardok.settings", &json!({"journal": "test", "output_directory": directory})).unwrap();
-    let (arguments, temporary) = super::process::arguments(&session, "references", None).unwrap();
-    let path = PathBuf::from(arguments.last().unwrap());
-    let extracted: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    assert_eq!(extracted, references);
-    assert!(arguments.windows(2).any(|args| args == ["--journal", "test"]));
-    drop(temporary);
-    assert!(!path.exists());
+    let task = process::prepare_task(&session, "references", None).unwrap();
+    assert_eq!(task, process::Task::References { article_json: std::fs::canonicalize(&json_path).unwrap(), journal: "test".into() });
 }
 
 #[test]
-fn parsing_passes_paths_as_operands_and_includes_markup_with_all_outputs() {
+fn parsing_prepares_explicit_library_formats_including_scielo_markup() {
     let scratch = Scratch::new();
     let input = scratch.0.join("--article with spaces.docx");
     std::fs::write(&input, "").unwrap();
     let mut session = Session::new(wordcraft_doc::Document::new());
     session.path = Some(input.clone());
     session.run("mardok.settings", &json!({"journal": "test"})).unwrap();
-    let (arguments, _) = super::process::arguments(&session, "parse", None).unwrap();
-    let selected = arguments.windows(2).find(|args| args[0] == "--output-formats").unwrap()[1].split(',').collect::<Vec<_>>();
-    assert!(selected.contains(&"scielo-markup"));
-    assert!(selected.contains(&"scielo-xml"));
-    assert!(!selected.contains(&"all"));
-    assert_eq!(arguments.last().unwrap(), &input.to_string_lossy());
-    assert_eq!(arguments[arguments.len() - 2], "--");
+    let task = process::prepare_task(&session, "parse", None).unwrap();
+    let process::Task::Parse { input: prepared, input_format, journal, formats } = task else {
+        panic!("expected parse task");
+    };
+    assert_eq!(prepared, std::fs::canonicalize(&input).unwrap());
+    assert_eq!(input_format, InputFormat::DOCX);
+    assert_eq!(journal, "test");
+    assert!(formats.contains(&OutputFormat::SciELOMarkup));
+    assert!(formats.contains(&OutputFormat::SciELOXML));
+    assert!(!formats.contains(&OutputFormat::All));
 }
 
 #[test]
-fn standalone_xml_validation_needs_neither_an_article_json_nor_a_journal() {
+fn standalone_xml_validation_runs_in_process_without_journal_or_article_json() {
     let scratch = Scratch::new();
     let xml = scratch.0.join("article.XML");
     std::fs::write(&xml, "<article/>").unwrap();
@@ -171,11 +211,18 @@ fn standalone_xml_validation_needs_neither_an_article_json_nor_a_journal() {
     session.path = Some(scratch.0.join("unrelated.docx"));
     session.dirty = true;
     assert!(session.why_disabled("mardok.xml").is_none());
-    let (arguments, temporary) = super::process::arguments(&session, "xml", Some(&xml)).unwrap();
-    assert!(temporary.is_none());
-    assert_eq!(arguments.last().unwrap(), &xml.to_string_lossy());
-    assert!(!arguments.iter().any(|arg| arg == "--journal"));
+    let task = process::prepare_task(&session, "xml", Some(&xml)).unwrap();
+    assert_eq!(task, process::Task::Structure { paths: vec![std::fs::canonicalize(&xml).unwrap()] });
     assert!(session.run("mardok.xml", &json!({"path": "not-xml.docx"})).is_err());
+    let result = session.run("mardok.xml", &json!({"path": xml.to_string_lossy(), "wait": true})).unwrap();
+    assert_eq!(result["busy"], false);
+    assert!(result["log_file"].as_str().is_some_and(|p| PathBuf::from(p).is_file()));
+    if mardok_core::config::get_config_dir_path().join("jats-1.1-schema.toml").is_file() {
+        assert_eq!(result["report"]["complete"], true);
+    } else {
+        assert_eq!(result["outcome"], "failed");
+        assert!(result["report"]["error"].as_str().is_some_and(|e| !e.is_empty()));
+    }
     session.path = Some(xml);
     session.dirty = false;
     assert!(session.why_disabled("mardok.structure").is_none());
