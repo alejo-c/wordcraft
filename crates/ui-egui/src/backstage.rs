@@ -160,6 +160,7 @@ fn activated<K, E>(events: Vec<CollectionEvent<K, E>>) -> Vec<K> {
 struct MenuChoice {
     page: RefCell<Option<&'static str>>,
     about: Cell<bool>,
+    discord: Cell<bool>,
 }
 
 /// The File page, shown in the shell's page slot: the side menu and the active page. Without a
@@ -175,7 +176,7 @@ pub(crate) fn show(ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut WordApp) {
         match command {
             BackstagePageCommand::Back => {
                 let _ = app.run("ui.backstage", json!({"value": false}));
-                app.canvas.focus_page(&ctx);
+                app.canvas.focus_page_after_pass();
             }
             // PLAN: `print_requested(app, ctx)` is chrome-w10's new `pub(crate)` fn in print_page.rs (S-L263).
             BackstagePageCommand::Print if app.ui.backstage_page == "print" => crate::print_page::print_requested(app, &ctx),
@@ -189,9 +190,10 @@ pub(crate) fn show(ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut WordApp) {
     let page_band = (band - craft::ui::contract::pad_of(&craft::ui::runtime::env::Env::of(ui).tokens, Pad::Page)).max(0.0);
     let choice = MenuChoice::default();
     let current = app.ui.backstage_page.clone();
+    let show_discord = app.ui.show_discord;
     // The row starts at the reading start, so the side menu is at the right in a mirrored interface.
     let _ = Row::new().fill().show(ui, |ui, _| {
-        side_menu(ui, band, &current, has_document, &choice);
+        side_menu(ui, band, &current, has_document, show_discord, &choice);
         let print = current == "print";
         // Stacked rows' spacing between a page's controls, as production's (Browse… over Browse in WordCraft…).
         // The page stands on the window's background (production's `t.ribbon`, #f9f9f9 light), not the white panel,
@@ -207,10 +209,13 @@ pub(crate) fn show(ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut WordApp) {
         });
     });
     if let Some(id) = choice.page.take() {
-        go_to_page(app, id, &ctx);
+        go_to_page(app, id);
     }
     if choice.about.get() {
         let _ = crate::dialogs::open(app, "about", &json!({}));
+    }
+    if choice.discord.get() {
+        let _ = app.run("ui.discord", json!({}));
     }
 }
 
@@ -237,7 +242,7 @@ fn page_body(ui: &mut Ui, app: &mut WordApp, page: &str) {
 /// The side menu: Back, one button per page (the page buttons are one inspected region, from which
 /// the keytips take their rects), then About and the community link unless the user turned the
 /// community button off, as the title bar's pill does.
-fn side_menu(ui: &mut Ui, band: f32, current: &str, has_document: bool, choice: &MenuChoice) {
+fn side_menu(ui: &mut Ui, band: f32, current: &str, has_document: bool, show_discord: bool, choice: &MenuChoice) {
     // At least the side menu's width and as tall as the window, About at its foot (production's 200 pt full-height
     // rail); its rows are the side menu place's (production's 38 pt rows of 14 pt names).
     let _ = Stack::new()
@@ -259,7 +264,7 @@ fn side_menu(ui: &mut Ui, band: f32, current: &str, has_document: bool, choice: 
                 |overrides| {
                     overrides.values.set(ControlPlace::SideMenu);
                 },
-                |ui| footer_links(ui, choice),
+                |ui| footer_links(ui, show_discord, choice),
             );
         })
         .show(ui, |ui, _| {
@@ -276,8 +281,20 @@ fn side_menu(ui: &mut Ui, band: f32, current: &str, has_document: bool, choice: 
         });
 }
 
-/// The side menu's foot: About, and the community link.
-fn footer_links(ui: &mut Ui, choice: &MenuChoice) {
+/// The side menu's foot: the community link (unless the user turned it off) above About.
+fn footer_links(ui: &mut Ui, show_discord: bool, choice: &MenuChoice) {
+    if show_discord
+        && clicked(
+            &Button::new(label("Discord community"))
+                .id_salt("backstage-discord")
+                .variant(Variant::GHOST)
+                .sizing(Sizing::FillWidth)
+                .align(HAlign::Start)
+                .show(ui),
+        )
+    {
+        choice.discord.set(true);
+    }
     if clicked(
         &Button::new(label("About")).id_salt("backstage-about").variant(Variant::GHOST).sizing(Sizing::FillWidth).align(HAlign::Start).show(ui),
     ) {
@@ -292,7 +309,7 @@ fn page_rows(ui: &mut Ui, current: &str, has_document: bool, choice: &MenuChoice
         let on = has_document || works_without_document(id);
         let row = Button::new(label(name))
             .id_salt(("backstage-page", id))
-            .icon(crate::icons::id(icon))
+            .icon(crate::icons::spec(icon))
             .variant(Variant::GHOST)
             .sizing(Sizing::FillWidth)
             // Icon and name at the reading start of the full-width row, as production's menu.
@@ -308,7 +325,7 @@ fn page_rows(ui: &mut Ui, current: &str, has_document: bool, choice: &MenuChoice
 
 /// Opens a side-menu page, as a click on it (or its keytip) does. Without a document only the
 /// pages that work without one open.
-pub(crate) fn go_to_page(app: &mut WordApp, id: &str, ctx: &egui::Context) {
+pub(crate) fn go_to_page(app: &mut WordApp, id: &str) {
     if !app.has_document() && !works_without_document(id) {
         return;
     }
@@ -323,7 +340,7 @@ pub(crate) fn go_to_page(app: &mut WordApp, id: &str, ctx: &egui::Context) {
             let r = app.run("file.save", json!({}));
             if r.is_ok_and(|v| v.get("saved").and_then(serde_json::Value::as_bool) == Some(true) || v.get("downloaded").is_some()) {
                 app.ui.backstage = false;
-                app.canvas.focus_page(ctx);
+                app.canvas.focus_page_after_pass();
             } else {
                 app.ui.backstage_page = "saveAs".into();
             }
@@ -374,10 +391,10 @@ fn matching_personal(query: &str, list: &[PersonalTemplate]) -> Vec<PersonalTemp
 
 /// Make a new document from the personal template at `path` and close File; a template that
 /// can't be read keeps File open so the gallery can say why.
-fn open_personal(app: &mut WordApp, path: &str, ctx: &egui::Context) -> Result<(), String> {
+fn open_personal(app: &mut WordApp, path: &str) -> Result<(), String> {
     app.run("file.newFromTemplate", json!({"path": path}))?;
     app.ui.backstage = false;
-    app.canvas.focus_page(ctx);
+    app.canvas.focus_page_after_pass();
     Ok(())
 }
 

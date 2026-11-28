@@ -219,3 +219,23 @@ fn recent_list_edits_are_final_and_persist() {
     assert!(c.ui.recent.is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn ruler_visibility_persists_between_sessions() {
+    let dir = store_dir("ruler");
+    let settings = open(&dir);
+    let mut a = app().with_settings(settings.clone());
+    assert!(a.session.view.ruler, "rulers default to visible");
+    a.run("view.ruler", json!({"value": false})).unwrap();
+    assert!(!a.session.view.ruler);
+    assert!(a.flush_prefs().unwrap().is_ok());
+
+    let b = app().with_settings(open(&dir));
+    assert!(!b.session.view.ruler, "hidden rulers stay hidden at startup");
+    assert!(!b.ui.ruler);
+
+    let mut c = app();
+    c.apply_prefs(serde_json::from_str("{}").unwrap());
+    assert!(c.session.view.ruler, "omitted ruler preference falls back to visible");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -164,7 +164,7 @@ fn results(app: &mut WordApp, ui: &mut egui::Ui) {
             .clicked()
         {
             run(app, "mardok.panel", json!({"value": false}));
-            app.canvas.focus_page_after_pass();
+            app.canvas.focus_pending = true;
         }
     });
     Section::new(tl!("Mardok Settings")).initially_open(false).show(ui, |ui, _| settings(app, ui));
@@ -251,14 +251,7 @@ mod tests {
     fn all_outputs_can_be_toggled_by_keyboard_and_individual_formats_remain_selectable() {
         let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default());
         app.run("ui.tab", json!({"tab": "Mardok"})).unwrap();
-        let mut harness = crate::test_harness::builder().with_size(egui::vec2(1600.0, 1000.0)).build_ui_state(
-            |ui, app: &mut WordApp| {
-                let ctx = ui.ctx().clone();
-                crate::test_harness::driver_logic(&ctx, app);
-                app.ui(ui);
-            },
-            app,
-        );
+        let mut harness = crate::test_harness::builder().with_size(egui::vec2(1600.0, 1000.0)).build_eframe(|_| app);
         harness.run_steps(4);
         harness.get_by_role_and_label(Role::CheckBox, "All").focus();
         harness.key_press(egui::Key::Space);
@@ -275,14 +268,7 @@ mod tests {
         let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default());
         app.session.mardok.set_journals(vec!["alpha".into(), "reus".into()]);
         app.run("ui.tab", json!({"tab": "Mardok"})).unwrap();
-        let mut harness = crate::test_harness::builder().with_size(egui::vec2(1600.0, 1000.0)).build_ui_state(
-            |ui, app: &mut WordApp| {
-                let ctx = ui.ctx().clone();
-                crate::test_harness::driver_logic(&ctx, app);
-                app.ui(ui);
-            },
-            app,
-        );
+        let mut harness = crate::test_harness::builder().with_size(egui::vec2(1600.0, 1000.0)).build_eframe(|_| app);
         harness.run_steps(4);
         let select = harness.get_by_role_and_label(Role::ComboBox, "Journal");
         select.focus();
@@ -301,14 +287,7 @@ mod tests {
         app.session.mardok.write_logs("[ERROR]\tMissing article title\n").unwrap();
         app.session.mardok.outcome = Some("completed with findings".into());
         app.session.mardok.report = json!({"complete": true, "errors": 1, "warnings": 0});
-        let mut harness = crate::test_harness::builder().with_size(egui::vec2(1600.0, 1000.0)).build_ui_state(
-            |ui, app: &mut WordApp| {
-                let ctx = ui.ctx().clone();
-                crate::test_harness::driver_logic(&ctx, app);
-                app.ui(ui);
-            },
-            app,
-        );
+        let mut harness = crate::test_harness::builder().with_size(egui::vec2(1600.0, 1000.0)).build_eframe(|_| app);
         harness.run_steps(4);
         assert!(harness.query_by_label("Report").is_none());
         assert!(harness.state().session.mardok.read_logs().contains("Missing article title"));

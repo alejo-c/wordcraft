@@ -74,6 +74,9 @@ pub struct Prefs {
     /// View › Navigation Pane: open or closed as the person left it, kept between runs (#2526).
     /// The session owns it while running (see [`crate::WordApp::prefs`]).
     pub nav_pane: bool,
+    /// View › Show › Ruler: shown or hidden as the person left it, kept between runs.
+    /// The session owns it while running (see [`crate::WordApp::prefs`]).
+    pub ruler: bool,
     /// Where the Styles pane sits (#1756). The session owns it while running (see [`crate::WordApp::prefs`]).
     #[serde(deserialize_with = "crate::lenient_styles_pane_dock")]
     pub styles_pane_dock: wordcraft_engine::StylesPaneDock,
@@ -93,6 +96,7 @@ pub struct Prefs {
     /// Headings whose sub-headings the Navigation pane hides (#1997); per session, not saved.
     #[serde(skip)]
     pub nav_collapsed: std::collections::HashSet<wordcraft_doc::Path>,
+    pub show_discord: bool,
     /// View › Show › Spotlight: paragraph style blocks beside the pages, and matching
     /// indicators in the Styles pane. Kept between runs.
     pub spotlight: bool,
@@ -197,12 +201,14 @@ impl Default for Prefs {
             legacy_dark: None,
             nav_tab: "headings".into(),
             nav_pane: false,
+            ruler: true,
             styles_pane_dock: wordcraft_engine::StylesPaneDock::Right,
             styles_pane_float: None,
             styles_pane_width: None,
             pane_places: Default::default(),
             pane_order: Vec::new(),
             nav_collapsed: Default::default(),
+            show_discord: true,
             spotlight: false,
             helix_editing: false,
             author: None,

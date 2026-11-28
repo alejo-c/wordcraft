@@ -615,7 +615,7 @@ pub(super) fn before_insert_input(app: &mut WordApp, input: &craft::behavior::ed
                 | EditorInput::ImeCommit
                 | EditorInput::DeleteSurrounding { .. }
                 | EditorInput::Delete { .. }
-                | EditorInput::Newline
+                | EditorInput::Newline { .. }
                 | EditorInput::Tab
                 | EditorInput::BackTab
                 | EditorInput::Edit(EditCommand::Paste | EditCommand::Cut | EditCommand::Delete)
