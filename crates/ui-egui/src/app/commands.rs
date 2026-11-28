@@ -571,6 +571,7 @@ impl WordApp {
                 } else {
                     self.ui.spotlight = !self.ui.spotlight;
                 }
+                self.canvas.web_force_reflow = true;
                 json!({"spotlight": self.ui.spotlight})
             }
             "ui.helix" | "ui.helixMode" => return Some(crate::keys::helix::command(self, id, p)),

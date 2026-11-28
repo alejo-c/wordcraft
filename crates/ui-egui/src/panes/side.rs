@@ -126,7 +126,8 @@ pub(super) fn styles(app: &mut WordApp, ui: &mut Ui) {
             let (id, name, kind, _) = &list[*key];
             // The marker tells a character style from a paragraph style.
             let row = ListRow::new(name.clone()).trailing(if *kind == wordcraft_doc::StyleKind::Character { "a" } else { "¶" });
-            if app.ui.spotlight && *kind == wordcraft_doc::StyleKind::Paragraph {
+            if app.ui.spotlight && *kind == wordcraft_doc::StyleKind::Paragraph && !crate::spotlight::is_default_paragraph_style(&app.session.doc, id)
+            {
                 let fill = crate::spotlight::color(id);
                 row.lead_painter(move |cx, rect| {
                     let badge = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(10.0));

@@ -57,8 +57,27 @@ pub(crate) fn balloons(app: &mut WordApp, ui: &mut Ui, out: &craft::pages::ui::P
     let scale = out.pages.first().map_or(1.0, |p| p.scale as f32);
     let (place, width) = if mw > 0.0 { (BalloonPlace::Column, mw * scale) } else { (BalloonPlace::Floating, FLOAT_WIDTH * scale) };
     let editable = crate::app::command_board::command_enabled(app, "review.editComment");
+    // When Spotlight blocks sit on the right of the page (Styles pane docked left), shift the
+    // comment balloons past them so the blocks stay between the document canvas and the comments.
+    // `PlacedPage::to_screen` reads only `rect.min`, so leader anchors on the page stay unchanged.
+    let right_gutter = if Env::of(ui).direction.is_rtl() { 0.0 } else { crate::spotlight::right_gutter(app) };
+    let shifted: Vec<craft::pages::ui::PlacedPage>;
+    let pages: &[craft::pages::ui::PlacedPage] = if right_gutter > 0.0 {
+        shifted = out
+            .pages
+            .iter()
+            .cloned()
+            .map(|mut p| {
+                p.rect.max.x += right_gutter;
+                p
+            })
+            .collect();
+        &shifted
+    } else {
+        &out.pages
+    };
     let shown =
-        CommentBalloons::new(tl!("Comments"), &out.pages, &items, &mut app.canvas.comments).place(place).width(width).read_only(!editable).show(ui);
+        CommentBalloons::new(tl!("Comments"), pages, &items, &mut app.canvas.comments).place(place).width(width).read_only(!editable).show(ui);
     app.canvas.balloon_rects = shown.cards.iter().filter_map(|(t, r)| Some((app_id(*t)?, *r))).collect();
     for edit in shown.edits {
         apply(app, &cards, edit);

@@ -163,8 +163,8 @@ pub struct CanvasState {
     web_viewport: reading::Settle,
     /// Side gutter the last `PageView` pass laid pages out with (`PageSpacing::side`), in screen points.
     pub(crate) page_side: Option<f32>,
-    /// `PageView`'s side gutter changed since the last Web Layout pass, so Web Layout must reflow at once.
-    web_force_reflow: bool,
+    /// `PageView`'s side gutter or Spotlight visibility changed since the last Web Layout pass, so Web Layout must reflow at once.
+    pub(crate) web_force_reflow: bool,
     /// First text position on the column currently leading the reading view, captured from the last
     /// pass's layout. Survives changing page sizes, even when the caret stays elsewhere.
     pub(crate) read_first_visible: Option<Pos>,
@@ -500,10 +500,10 @@ fn update_viewport(app: &mut WordApp, full: Rect, metrics: &ReadingMetrics, ctx:
     } else {
         if app.session.view.mode == wordcraft_layout::ViewMode::Web {
             // Web Layout fills the work area edge-to-edge without outer page margins (#1876);
-            // Spotlight still keeps its badge gutter beside the document when enabled.
+            // Spotlight reserves its badge gutter only on the side where blocks are shown.
             let scale = app.session.view.zoom.clamp(0.1, 5.0) * PX_PER_PT;
             let clear = crate::spotlight::gutter(app);
-            let w = web_layout_width((full.width() - 2.0 * clear).max(0.0), scale);
+            let w = web_layout_width((full.width() - clear).max(0.0), scale);
             let changed = (app.session.view.web_width - w).abs() > 0.5;
             let forced = std::mem::take(&mut app.canvas.web_force_reflow);
             // At once on entry, a zoom, or a page-spacing change (the viewport holds still), after a window drag
@@ -880,6 +880,31 @@ fn continue_scrollbar_drag(
     app.canvas.scrollbar_drag = Some(drag);
 }
 
+/// The viewport rectangle for `PageView`, any reserved Web Layout Spotlight gutter rectangle to
+/// fill with paper colour, and the clip viewport for Spotlight badges.
+fn page_view_rects(app: &WordApp, ui: &Ui, full: Rect, is_web: bool, show_rulers: bool) -> (Rect, Option<Rect>, Rect) {
+    if show_rulers {
+        let (top, left, _) = craft::ui::canvas::Rulers::strips(ui, full);
+        let view = Rect::from_min_max(pos2(left.max.x.min(full.max.x), top.max.y.min(full.max.y)), full.max);
+        return (view, None, view);
+    }
+    let web_spotlight = if is_web { crate::spotlight::gutter(app).min(full.width().max(0.0)) } else { 0.0 };
+    if web_spotlight <= 0.0 {
+        return (full, None, full);
+    }
+    if crate::spotlight::on_left(app) {
+        let split = full.min.x + web_spotlight;
+        let view = Rect::from_min_max(pos2(split, full.min.y), full.max);
+        let gutter = Rect::from_min_max(full.min, pos2(split, full.max.y));
+        (view, Some(gutter), full)
+    } else {
+        let split = full.max.x - web_spotlight;
+        let view = Rect::from_min_max(full.min, pos2(split, full.max.y));
+        let gutter = Rect::from_min_max(pos2(split, full.min.y), full.max);
+        (view, Some(gutter), full)
+    }
+}
+
 /// The page view and everything shown over it.
 fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rect) {
     // The document's layout the pages are drawn from: the pass's keys and press run inside the page view, after the
@@ -921,15 +946,18 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
     let show_rulers = app.session.view.ruler
         && app.session.view.mode == wordcraft_layout::ViewMode::Print
         && crate::chrome::Screen::of(&app.session.view) == crate::chrome::Screen::Normal;
-    let view_rect = if show_rulers {
-        let (top, left, _) = craft::ui::canvas::Rulers::strips(ui, full);
-        Rect::from_min_max(pos2(left.max.x.min(full.max.x), top.max.y.min(full.max.y)), full.max)
-    } else {
-        full
+    let (view_rect, web_gutter_rect, spotlight_viewport) = page_view_rects(app, ui, full, is_web, show_rulers);
+    let spotlight_right_pt = if !is_web && scale > 0.0 { f64::from(crate::spotlight::right_gutter(app)) / scale } else { 0.0 };
+    let options = LayoutOptions {
+        markup: f64::from(markup_width(app)) + spotlight_right_pt,
+        min_columns: if app.session.view.multi_page { 2 } else { 1 },
+        ..LayoutOptions::WORD
     };
-    let options =
-        LayoutOptions { markup: f64::from(markup_width(app)), min_columns: if app.session.view.multi_page { 2 } else { 1 }, ..LayoutOptions::WORD };
-    let paper = DataColor::new(paper_color(app));
+    let paper_fill = paper_color(app);
+    let paper = DataColor::new(paper_fill);
+    if let Some(gutter_rect) = web_gutter_rect {
+        ui.painter().with_clip_rect(full).rect_filled(gutter_rect, 0.0, paper_fill);
+    }
     let source = source::WordPages::new(app, layout, dim_body, hidden);
     // The describer owns its snapshot, as the source does, so the page view can hold it while the body edits the app.
     let described = preview_sel(app).unwrap_or(app.session.sel_ends()).clone();
@@ -1044,7 +1072,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
         let color = cursor::caret_color_on(app, layout, c.page, c.x, c.top);
         cursor::paint_caret_bar(&clipped_painter, bar, color, 1.0, Some(c.height * scale));
     }
-    crate::spotlight::show(app, ui, layout, &rects, &out.layout.bands, view_rect);
+    crate::spotlight::show(app, ui, layout, &rects, &out.layout.bands, spotlight_viewport);
     app.canvas.page_keys = source.into_keys();
     let side = out.spacing.side as f32;
     if side.is_finite() {

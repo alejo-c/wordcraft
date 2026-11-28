@@ -287,8 +287,9 @@ fn rulers_hide_when_toggled_off_and_in_web_layout() {
     );
 }
 
-/// Spotlight leaves the full canvas viewport intact (no 100 px vertical blank strip clipping the
-/// page margin on horizontal scroll) and reserves badge room in Web Layout without overflowing.
+/// Spotlight leaves the full canvas viewport intact in Print Layout (no 100 px vertical blank strip
+/// clipping the page margin on horizontal scroll) and reserves badge room in Web Layout only on the
+/// side where the Spotlight blocks are positioned.
 #[test]
 fn spotlight_does_not_inset_canvas_or_overflow_web_layout() {
     let mut a = WordApp::new(
@@ -296,6 +297,7 @@ fn spotlight_does_not_inset_canvas_or_overflow_web_layout() {
         Default::default(),
     );
     a.run("view.ruler", json!({"value": false})).unwrap();
+    a.run("para.style", json!({"style": "Heading1"})).unwrap();
     let mut h = window(a);
     let canvas_without = h.state().canvas.canvas_rect().expect("canvas rect");
     let view_without = h.state().canvas.view_rect().expect("view rect");
@@ -304,15 +306,46 @@ fn spotlight_does_not_inset_canvas_or_overflow_web_layout() {
     steps(&mut h, 4);
     let canvas_with = h.state().canvas.canvas_rect().expect("canvas rect with spotlight");
     let view_with = h.state().canvas.view_rect().expect("view rect with spotlight");
-    assert_eq!(canvas_with.left(), canvas_without.left(), "Spotlight must not shift the canvas left edge");
-    assert_eq!(view_with.left(), view_without.left(), "Spotlight must not clip the viewport with a left strip");
+    assert_eq!(canvas_with.left(), canvas_without.left(), "Spotlight must not shift the canvas left edge in Print Layout");
+    assert_eq!(view_with.left(), view_without.left(), "Spotlight must not clip the viewport with a left strip in Print Layout");
 
+    let badge_rect = |h: &H| -> Rect {
+        let fill = crate::spotlight::color("Heading1");
+        h.output()
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Rect(r) if r.fill == fill && r.rect.width() > 15.0 => Some(r.rect),
+                _ => None,
+            })
+            .expect("spotlight badge is painted")
+    };
+
+    // Web Layout with default right Styles pane dock -> blocks on the left, reserved space ONLY on the left.
     h.state_mut().run("view.webLayout", json!({})).unwrap();
     steps(&mut h, 4);
-    let view = h.state().canvas.view_rect().expect("web view rect");
+    let canvas = h.state().canvas.canvas_rect().expect("web canvas rect");
     let page = h.state().canvas.laid_page_rects()[0];
-    assert!(page.left() >= view.left() + 96.0, "Web Layout leaves pasteboard room for Spotlight badges: {page:?} in {view:?}");
-    assert!(page.right() <= view.right() - 96.0, "Web Layout fits inside viewport without horizontal overflow: {page:?} in {view:?}");
+    let badge = badge_rect(&h);
+    assert!(page.left() >= canvas.left() + 96.0, "Web Layout reserves left room for left Spotlight badges: {page:?} in {canvas:?}");
+    assert!(
+        (canvas.right() - page.right()).abs() <= 4.0,
+        "Web Layout must not reserve right space when blocks are on the left: {page:?} in {canvas:?}"
+    );
+    assert!(badge.left() >= canvas.left() - 0.5 && badge.right() <= page.left(), "left badge fits inside the left gutter: {badge:?}");
+
+    // Dock Styles pane on the left -> blocks on the right, reserved space ONLY on the right.
+    h.state_mut().run("view.stylesPaneDock", json!({"dock": "left"})).unwrap();
+    steps(&mut h, 4);
+    let canvas = h.state().canvas.canvas_rect().expect("web canvas rect (right blocks)");
+    let page = h.state().canvas.laid_page_rects()[0];
+    let badge = badge_rect(&h);
+    assert!(
+        (page.left() - canvas.left()).abs() <= 4.0,
+        "Web Layout must not reserve left space when blocks are on the right: {page:?} in {canvas:?}"
+    );
+    assert!(page.right() <= canvas.right() - 96.0, "Web Layout reserves right room for right Spotlight badges: {page:?} in {canvas:?}");
+    assert!(badge.left() >= page.right() && badge.right() <= canvas.right() + 0.5, "right badge fits inside the right gutter: {badge:?}");
 }
 
 /// Multi-frame dragging of the horizontal scrollbar thumb in Print Layout (with rulers enabled at

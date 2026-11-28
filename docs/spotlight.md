@@ -5,8 +5,8 @@ Status: 2026-11-17, badges sit outside the page in a dedicated canvas gutter. De
 ## Usage
 
 - Enable Spotlight under View, Show, Spotlight or in the Styles pane.
-- Paragraphs show solid colored blocks outside the page labeled with their paragraph style name. Hover reveals the full name.
-- Paragraph styles in the existing Styles pane show the same color. Character styles keep their existing character marker.
+- Non-default paragraphs show solid colored blocks outside the page labeled with their paragraph style name; the default paragraph style (`Normal`) is omitted. Hover reveals the full name.
+- Non-default paragraph styles in the existing Styles pane show the same color. Character styles keep their existing character marker.
 - Dock the Styles pane on the left to move blocks to the right; docking on the right moves blocks to the left. Floating uses left blocks.
 - Native style application, context menus, ribbon controls and dialogs retain their existing command paths.
 - The saved spotlight preference applies across document windows. No document formatting or export data is added.
@@ -18,7 +18,7 @@ Status: 2026-11-17, badges sit outside the page in a dedicated canvas gutter. De
 - Only collect paragraph fragments on visible pages. Merge wrapped fragments by story and paragraph path within each page.
 - Reuse Placed::vertical_span for normal and rotated cell text. Keep page bands when white space is hidden.
 - Colors depend on style identity rather than translated style names or theme. Both renderers call the same function.
-- Reserve a screen-space gutter per page. Right-side badges begin beyond the comment balloon column. Clip badges to the canvas viewport and the visible vertical page band.
+- Reserve a screen-space gutter on the side where badges sit: in Web Layout only that side is inset from the canvas edge; in Print Layout right-side badges sit between the page and the comment balloon column. Clip badges to the canvas viewport and the visible vertical page band.
 - Spotlight is a screen overlay, outside the page raster cache and document model.
 
 ## Verification
@@ -113,3 +113,4 @@ Initial integration checks, 2026-11-13
 ## Revision history
 
 - 2026-11-17: Moved the paragraph labels into the canvas gutter and reserved space for them in page rows.
+- 2026-11-28: Reserve Web Layout spotlight space only on the side where blocks sit, place right-side blocks between the document canvas and comment balloons, and omit the default paragraph style (`Normal`).
