@@ -1,5 +1,7 @@
 # Where WordCraft falls short of Word
 
+Status: 2026-11-30. Local Mardok import covers every implemented parser input; ranked Word gaps remain unchanged. Desktop acceptance remains pending.
+
 Status: 2026-11-21. Web Layout line numbers use a fixed compact gutter. Interactive acceptance remains pending.
 Helix status: 2026-11-23. Smooth-scroll plugin bindings use native page movements; other plugin commands remain unsupported.
 
@@ -205,6 +207,7 @@ Page Setup's margin, paper-size and document-grid number boxes scroll long text 
 
 ## Revision history
 
+- 2026-11-30: Mardok imports DOCX, ODT, JSON, IDML and DesignCraft; SciELO Markup input remains unsupported by the linked parser.
 - 2026-11-21: Web Layout uses a compact line-number gutter independent of print margins; ranked Word gaps remain unchanged.
 - 2026-11-17: Recorded native Helix configuration support and unsupported integrations; Word readiness estimates unchanged.
 - 2026-11-19: Enabled line numbering is visible in Web Layout, with room for labels inside narrow windows.

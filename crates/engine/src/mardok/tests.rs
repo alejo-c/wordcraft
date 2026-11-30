@@ -159,6 +159,7 @@ fn confined_automation_cannot_launch_mardok_or_read_its_results() {
     let mut session = Session::new(wordcraft_doc::Document::new());
     crate::file_access::confine(Some(&roots), || {
         assert!(session.run("mardok.parse", &json!({})).is_err());
+        assert!(session.run("mardok.import", &json!({"path": "article.json"})).is_err());
         assert!(session.run("mardok.xml", &json!({"path": "article.xml"})).is_err());
         assert!(session.run("mardok.status", &json!({})).is_err());
         assert!(session.run("mardok.settings", &json!({"journal": "other"})).is_err());
@@ -200,6 +201,81 @@ fn parsing_prepares_explicit_library_formats_including_scielo_markup() {
     assert!(formats.contains(&OutputFormat::SciELOMarkup));
     assert!(formats.contains(&OutputFormat::SciELOXML));
     assert!(!formats.contains(&OutputFormat::All));
+}
+
+#[test]
+fn importing_prepares_every_supported_input_without_an_open_document() {
+    let scratch = Scratch::new();
+    let mut session = Session::new(wordcraft_doc::Document::new());
+    session.dirty = true;
+    session.run("mardok.settings", &json!({"journal": "test", "formats": ["json"]})).unwrap();
+    assert!(session.why_disabled("mardok.import").is_none());
+    for (extension, expected) in [
+        ("DOCX", InputFormat::DOCX),
+        ("ODT", InputFormat::ODT),
+        ("JSON", InputFormat::JSON),
+        ("IDML", InputFormat::IDML),
+        ("DesignCraft", InputFormat::DesignCraft),
+    ] {
+        let input = scratch.0.join(format!("article.{extension}"));
+        std::fs::write(&input, "").unwrap();
+        let task = process::prepare_task(&session, "import", Some(&input)).unwrap();
+        let process::Task::Parse { input: prepared, input_format, .. } = task else {
+            panic!("expected parse task");
+        };
+        assert_eq!(prepared, std::fs::canonicalize(input).unwrap());
+        assert_eq!(input_format, expected);
+    }
+    assert!(session.run("mardok.import", &json!({"path": "article.html"})).is_err());
+    assert!(session.run("mardok.import", &json!({"path": "article.xml"})).is_err());
+    assert!(session.mardok.input.is_none());
+    session.run("mardok.settings", &json!({"formats": []})).unwrap();
+    assert!(session.why_disabled("mardok.import").is_some());
+}
+
+#[test]
+fn imported_article_keeps_the_edited_document_and_targets_its_own_validation_outputs() {
+    let scratch = Scratch::new();
+    let input = scratch.0.join("imported.docx");
+    let output = scratch.0.join("imported");
+    std::fs::write(&input, "").unwrap();
+    std::fs::create_dir(&output).unwrap();
+    let article_json = output.join("imported.json");
+    let xml = output.join("imported.xml");
+    std::fs::write(&article_json, "{}").unwrap();
+    std::fs::write(&xml, "<article/>").unwrap();
+    let mut session = Session::new(wordcraft_doc::Document::new());
+    session.path = Some(scratch.0.join("edited.docx"));
+    session.run("text.insert", &json!({"text": "Unsaved article"})).unwrap();
+    let before = session.doc.clone();
+    let original_path = session.path.clone();
+    session.run("mardok.settings", &json!({"journal": "test", "formats": ["json"], "output_directory": output})).unwrap();
+    let result = session.run("mardok.import", &json!({"path": input, "wait": true})).unwrap();
+    assert_eq!(result["outcome"], "failed");
+    assert!(session.doc.same_content(&before));
+    assert_eq!(session.path, original_path);
+    assert!(session.dirty);
+    assert_eq!(result["input"], json!(input));
+    assert_eq!(result["article_json"], json!(article_json));
+    for action in ["semantic", "references", "structure"] {
+        assert!(session.why_disabled(&format!("mardok.{action}")).is_none());
+    }
+    assert_eq!(
+        process::prepare_task(&session, "references", None).unwrap(),
+        process::Task::References { article_json: std::fs::canonicalize(article_json).unwrap(), journal: "test".into() }
+    );
+    assert_eq!(
+        process::prepare_task(&session, "structure", None).unwrap(),
+        process::Task::Structure { paths: vec![std::fs::canonicalize(&xml).unwrap()] }
+    );
+    session.run("mardok.xml", &json!({"path": xml, "wait": true})).unwrap();
+    assert_eq!(session.mardok.imported_input, Some(input));
+    assert!(session.why_disabled("mardok.references").is_none());
+    std::fs::write(session.path.as_ref().unwrap(), "").unwrap();
+    session.dirty = false;
+    session.run("mardok.parse", &json!({"wait": true})).unwrap();
+    assert!(session.mardok.imported_input.is_none());
+    assert_eq!(session.mardok.input, original_path);
 }
 
 #[test]

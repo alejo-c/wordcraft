@@ -84,6 +84,8 @@ WordCraft is a Rust word processor targeting Microsoft Word parity, for macOS, W
 - Contributor credits: `docs/contributors.md`.
 
 ## Quality gates
+Build commands must not set CARGO_BUILD_JOBS.
+If verification reports E0514 or missing sysroot archives after a Rust update, restart Cargo before deleting caches.
 Spotlight documentation: docs/spotlight.md; symbol map: docs/map/index.md; workspace directories: docs/structure.md.
 Spotlight belongs in the native canvas and Styles pane. Use the shown preview document and page bands; never modify document formatting for badges.
 Full CI is memory and process heavy. If it fails on tests unrelated to the change, record the failures and finish targeted checks without rerunning full CI.
@@ -133,3 +135,8 @@ New workspace crates include `workspace = true` under `[lints]` in `Cargo.toml`.
 ## Shared-library reuse
 
 Before implementing file formats, codecs, protocols or reusable UI components, check [storytold/craft-libs](https://github.com/storytold/craft-libs) and relevant open PRs; reuse or extend shared APIs instead of duplicating app-local implementations. Keep app-specific policy and adapters local, preserve behavior and format fidelity, security and resource limits, repository layering and regression tests, and document any shared-API gap rather than silently reducing functionality.
+
+## Local Mardok integration
+
+- Mardok integration is a local feature. Read docs/mardok.md for its behavior, source locations and verification commands; upstream issue searches are unnecessary for local integration edits.
+- Use the linked ../../mardok parser to determine supported article inputs. WordCraft's document-opening formats and Mardok's output formats are separate contracts.

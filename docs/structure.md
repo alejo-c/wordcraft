@@ -28,9 +28,15 @@
 │       └── src
 ├── assets
 │   ├── app-icon
+│   │   ├── README.md
 │   │   ├── hicolor
+│   │   ├── nightly-provenance.json
 │   │   ├── wordcraft-1024.png
 │   │   ├── wordcraft-macos-512.png
+│   │   ├── wordcraft-nightly-1024.png
+│   │   ├── wordcraft-nightly.icns
+│   │   ├── wordcraft-nightly.ico
+│   │   ├── wordcraft-nightly.png
 │   │   ├── wordcraft.icns
 │   │   ├── wordcraft.ico
 │   │   └── wordcraft.svg
@@ -108,10 +114,22 @@
 │   │   ├── icons
 │   │   ├── src
 │   │   └── tests
+│   ├── validate
+│   │   ├── Cargo.toml
+│   │   ├── corpus
+│   │   ├── model
+│   │   ├── observation-contracts.md
+│   │   ├── observations
+│   │   ├── src
+│   │   └── tests
 │   └── zotero
 │       ├── Cargo.toml
 │       └── src
 ├── docs
+│   ├── PROGRESS.md
+│   ├── TODO.md
+│   ├── adr
+│   │   └── 0001-hidden-root-window.md
 │   ├── architecture.md
 │   ├── brand
 │   │   ├── LICENSE-brand.txt
@@ -123,8 +141,6 @@
 │   │   ├── artcraft-mark-black.svg
 │   │   ├── artcraft-mark.png
 │   │   └── artcraft-mark.svg
-│   ├── context
-│   │   └── structure.md
 │   ├── contributors.md
 │   ├── control-protocol.md
 │   ├── egui-037-migration-plan.md
@@ -148,28 +164,55 @@
 │   ├── localization-sl.md
 │   ├── localization-sv.md
 │   ├── localization-tr.md
-│   ├── mardok-map.md
 │   ├── mardok.md
 │   ├── mcp.md
+│   ├── nightly-release-preparation.md
 │   ├── odf-interpretation.md
 │   ├── odt-element-audit.md
 │   ├── parity-checklist.md
+│   ├── plans
+│   │   └── multi-window-close.md
 │   ├── recovery.md
 │   ├── releasing.md
 │   ├── roadmap.md
 │   ├── shared-pdf.md
+│   ├── specs
+│   │   └── multi-window-close.md
 │   ├── spelling-dictionaries.md
 │   ├── spelling-review.md
+│   ├── spotlight.md
+│   ├── structure.md
 │   ├── target-app-parity.md
 │   ├── testing.md
 │   ├── typing-parity.md
 │   ├── ui-parity.md
 │   └── zotero.md
+├── log
+│   ├── delta17-probe.py
+│   ├── fredfix-round17-ci-baseline.json
+│   ├── fredfix-round18-census-gates.json
+│   ├── fredfix-round18-census.json
+│   ├── fredfix-round18-final-gate-commands.json
+│   ├── fredfix-round18-final-gate-summary.json
+│   ├── fredfix-round18-final-gates.py
+│   ├── fredfix-round18-final-source-hashes.json
+│   ├── fredfix-round18-final-tool-versions.json
+│   ├── fredfix-round18-finalize-evidence.py
+│   ├── fredfix-round18-probe-evidence.json
+│   ├── fredfix-round18-probes.py
+│   ├── fredfix-round18-r1-r2-gates.json
+│   ├── fredfix-round18-r3-gates.json
+│   ├── fredfix-round18-r45-complete-gates.json
+│   ├── fredfix-round18-register-delta.json
+│   ├── fredfix-round18-result.md
+│   ├── fredfix-round18-reviewed-diff.json
+│   └── fredfix-round6-baseline-failures.json
 ├── packaging
 │   ├── env.sh
 │   ├── freebsd
 │   │   └── package.sh
 │   ├── icons.sh
+│   ├── install
 │   ├── linux
 │   │   ├── ai.storyteller.wordcraft.desktop
 │   │   ├── ai.storyteller.wordcraft.metainfo.xml.in
@@ -178,6 +221,13 @@
 │   │   ├── flatpak-bundle.sh
 │   │   ├── flatpak-oci.sh
 │   │   ├── nfpm.yaml
+│   │   ├── nightly-arch-tar-test.sh
+│   │   ├── nightly-arch-tar.sh
+│   │   ├── nightly-launcher.sh
+│   │   ├── nightly-package-test.sh
+│   │   ├── nightly-tar-launch-test.sh
+│   │   ├── nightly-tar-launch.sh
+│   │   ├── nightly.sh
 │   │   ├── package.sh
 │   │   └── postinst.sh
 │   ├── macos
@@ -185,16 +235,35 @@
 │   │   ├── dmg
 │   │   ├── entitlements.plist
 │   │   ├── import-cert.sh
+│   │   ├── nightly-lib.sh
+│   │   ├── nightly-sign.sh
+│   │   ├── nightly-verify.sh
+│   │   ├── nightly.sh
+│   │   ├── nightly_plist.py
+│   │   ├── nightly_plist_tests.py
+│   │   ├── nightly_sign_tests.py
 │   │   └── package.sh
+│   ├── nightly-archive-tests.py
+│   ├── nightly-archive.py
+│   ├── nightly-common.sh
+│   ├── nightly-icons-tests.py
+│   ├── nightly-icons.py
+│   ├── nightly-release-tests.py
+│   ├── nightly-tests.py
+│   ├── nightly_paths.py
 │   ├── web
 │   │   ├── README.md
 │   │   ├── _headers
 │   │   └── package.sh
 │   └── windows
 │       ├── INSTALLATION.md
+│       ├── README.md
 │       ├── check-install-policy.ps1
 │       ├── install-policy.json
 │       ├── install-policy.wxi
+│       ├── nightly-package-tests.ps1
+│       ├── nightly-signing-tests.ps1
+│       ├── nightly.ps1
 │       ├── package.ps1
 │       ├── sign.ps1
 │       ├── test-install-policy.ps1
@@ -214,4 +283,4 @@
         ├── version.rs
         └── visual_diff.rs
 
-67 directories, 148 files
+76 directories, 208 files

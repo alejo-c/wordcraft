@@ -10,6 +10,7 @@ use crate::{CmdError, CmdResult, CommandSpec, Session, p};
 mod process;
 
 pub const FORMATS: [&str; 8] = ["json", "html", "scielo-xml", "scielo-markup", "designcraft", "pdf", "idml", "epub"];
+pub const INPUT_EXTENSIONS: &[&str] = &["docx", "odt", "json", "idml", "designcraft"];
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Settings {
@@ -31,6 +32,7 @@ pub struct State {
     pub report: Value,
     pub action: Option<String>,
     pub input: Option<PathBuf>,
+    pub imported_input: Option<PathBuf>,
     pub outcome: Option<String>,
     pub journals: Vec<String>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -42,6 +44,10 @@ pub struct State {
 }
 
 impl State {
+    pub fn article_input<'a>(&'a self, document: Option<&'a Path>) -> Option<&'a Path> {
+        self.imported_input.as_deref().or(document)
+    }
+
     pub fn busy(&self) -> bool {
         self.action.is_some() && self.outcome.is_none()
     }
@@ -181,6 +187,10 @@ pub fn specs() -> Vec<CommandSpec> {
             .pure(),
         CommandSpec::new("mardok.panel", "Logs", "Mardok › Results", panel).params(r#"{"value"?: bool}"#).pure(),
         CommandSpec::new("mardok.parse", "Parse Article", "Mardok › Article", parse).when(parse_disabled).params(r#"{"wait"?: bool}"#).pure(),
+        CommandSpec::new("mardok.import", "Import Article…", "Mardok › Article", import)
+            .when(import_disabled)
+            .params(r#"{"path": string, "wait"?: bool}"#)
+            .pure(),
         CommandSpec::new("mardok.semantic", "Validate Semantics", "Mardok › Validation", semantic)
             .when(validation_disabled)
             .params(r#"{"wait"?: bool}"#)
@@ -219,8 +229,8 @@ fn external_disabled(s: &Session) -> Option<&'static str> {
 
 fn base_disabled(s: &Session) -> Option<&'static str> {
     external_disabled(s).or_else(|| {
-        if s.path.is_none() {
-            Some("Open a saved DOCX or ODT document")
+        if s.mardok.article_input(s.path.as_deref()).is_none() {
+            Some("Open or import an article")
         } else if s.mardok.settings.journal.trim().is_empty() {
             Some("Choose a Mardok journal")
         } else {
@@ -233,6 +243,9 @@ fn input_format(path: &Path) -> Option<&'static str> {
     match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
         "docx" => Some("docx"),
         "odt" => Some("odt"),
+        "json" => Some("json"),
+        "idml" => Some("idml"),
+        "designcraft" => Some("designcraft"),
         _ => None,
     }
 }
@@ -240,7 +253,7 @@ fn input_format(path: &Path) -> Option<&'static str> {
 fn parse_disabled(s: &Session) -> Option<&'static str> {
     base_disabled(s).or_else(|| {
         if s.path.as_deref().and_then(input_format).is_none() {
-            Some("Parsing requires a DOCX or ODT document")
+            Some("Parsing requires a DOCX, ODT, JSON, IDML or DesignCraft document")
         } else if s.dirty {
             Some("Save the document before parsing; Mardok reads the file on disk")
         } else if s.mardok.settings.formats.is_empty() {
@@ -251,9 +264,21 @@ fn parse_disabled(s: &Session) -> Option<&'static str> {
     })
 }
 
+fn import_disabled(s: &Session) -> Option<&'static str> {
+    external_disabled(s).or_else(|| {
+        if s.mardok.settings.journal.trim().is_empty() {
+            Some("Choose a Mardok journal")
+        } else if s.mardok.settings.formats.is_empty() {
+            Some("Select at least one output format")
+        } else {
+            None
+        }
+    })
+}
+
 fn validation_disabled(s: &Session) -> Option<&'static str> {
     base_disabled(s).or_else(|| {
-        if s.path.as_deref().and_then(|p| s.mardok.article_json(p)).is_none() {
+        if s.mardok.article_input(s.path.as_deref()).and_then(|p| s.mardok.article_json(p)).is_none() {
             Some("No matching output directory containing the article JSON was found")
         } else {
             None
@@ -262,11 +287,11 @@ fn validation_disabled(s: &Session) -> Option<&'static str> {
 }
 
 fn structure_disabled(s: &Session) -> Option<&'static str> {
-    if s.path.as_ref().is_some_and(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("xml"))) {
+    if s.mardok.imported_input.is_none() && s.path.as_ref().is_some_and(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("xml"))) {
         return external_disabled(s).or(if s.dirty { Some("Save the XML document before validation; Mardok reads the file on disk") } else { None });
     }
     validation_disabled(s).or_else(|| {
-        if s.path.as_deref().is_none_or(|p| s.mardok.xml_files(p).is_empty()) {
+        if s.mardok.article_input(s.path.as_deref()).is_none_or(|p| s.mardok.xml_files(p).is_empty()) {
             Some("Structure validation requires XML output; select SciELO XML and parse first")
         } else {
             None
@@ -335,7 +360,7 @@ fn status(s: &mut Session, _: &Value) -> CmdResult {
         return Err(CmdError::Disabled("Mardok results are unavailable to confined automation".into()));
     }
     s.mardok.refresh_journals();
-    let input = s.path.as_deref();
+    let input = s.mardok.article_input(s.path.as_deref());
     Ok(json!({
         "busy": s.mardok.busy(), "action": s.mardok.action, "input": s.mardok.input,
         "outcome": s.mardok.outcome, "log_file": s.mardok.log_path(), "logs": s.mardok.read_logs(),
@@ -349,6 +374,14 @@ fn status(s: &mut Session, _: &Value) -> CmdResult {
 
 fn parse(s: &mut Session, v: &Value) -> CmdResult {
     start(s, "parse", v)
+}
+
+fn import(s: &mut Session, v: &Value) -> CmdResult {
+    let path = expand_home(p::req_str(v, "path")?);
+    if input_format(&path).is_none() {
+        return Err(CmdError::Params("Import requires a DOCX, ODT, JSON, IDML or DesignCraft file".into()));
+    }
+    start(s, "import", v)
 }
 
 fn semantic(s: &mut Session, v: &Value) -> CmdResult {
@@ -374,7 +407,7 @@ fn references(s: &mut Session, v: &Value) -> CmdResult {
 fn start(s: &mut Session, action: &str, v: &Value) -> CmdResult {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let input = if action == "xml" { Some(expand_home(p::req_str(v, "path")?)) } else { None };
+        let input = if matches!(action, "xml" | "import") { Some(expand_home(p::req_str(v, "path")?)) } else { None };
         process::start(s, action, input.as_deref())?;
         if p::bool(v, "wait").unwrap_or(false) {
             while s.mardok.busy() {

@@ -1,5 +1,7 @@
 # WordCraft roadmap
 
+Status: 2026-11-30. Local Mardok article import accepts every implemented parser input. Desktop acceptance remains pending; Word-parity estimates are unchanged.
+
 - Status update: 2026-11-19. Web Layout displays enabled line numbers; readiness estimates unchanged.
 Status: 2026-11-21. Web Layout line numbers use a fixed compact gutter. Browser acceptance remains pending.
 Status: 2026-11-23. Helix smooth-scroll plugin bindings use native page motions; other plugin commands remain unsupported.
@@ -1570,4 +1572,6 @@ Single-click release applies the armed painter to the target word without traili
 
 ### Mardok integration, 2026-11-21
 
-The final Mardok ribbon tab offers local DOCX/ODT parsing with selectable outputs, article semantic and reference validation, and XML structure validation. A resizable bottom panel retains logs and reports. Registered commands also expose the integration to unconfined native automation; browser and confined automation cannot launch the external CLI. Word-parity estimates are unchanged.
+The Mardok ribbon tab offers local parsing with selectable outputs, article semantic and reference validation, and XML structure validation. Import Article accepts DOCX, ODT, JSON, IDML and DesignCraft without replacing the open document. A resizable bottom panel displays logs and reports. Registered commands expose the linked native libraries to unconfined automation; browser and confined automation cannot run Mardok. Word-parity estimates are unchanged.
+
+- 2026-11-30: Added local article import for every implemented Mardok input and retained its validation context. Desktop acceptance remains pending.

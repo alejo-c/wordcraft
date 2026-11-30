@@ -41,6 +41,7 @@ pub(crate) fn ribbon(row: &mut RibbonRow<'_>, app: &mut WordApp) {
                 run(app, "mardok.settings", json!({"journal": selected}));
             }
             action(ui, app, "mardok.parse", "Parse Article");
+            action(ui, app, "mardok.import", "Import Article…");
         });
     });
     row.group(RibbonGroup::new("Mardok Formats", tl!("Output Formats"), IconId::new("export").into()), |ui| {
@@ -171,7 +172,7 @@ fn results(app: &mut WordApp, ui: &mut egui::Ui) {
     if let Some(path) = &app.session.mardok.input {
         Text::new(format!("{}: {}", tl!("Input"), path.display())).show(ui);
     }
-    if let Some(input) = &app.session.path
+    if let Some(input) = app.session.mardok.article_input(app.session.path.as_deref())
         && !app.session.mardok.input.as_ref().is_some_and(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("xml")))
     {
         if let Some(dir) = app.session.mardok.output_directory(input) {
@@ -226,6 +227,35 @@ mod tests {
     use egui_kittest::kittest::{NodeT, Queryable};
 
     use super::*;
+
+    #[test]
+    fn import_picker_opens_from_the_keyboard_and_cancellation_preserves_unsaved_work() {
+        use craft::host::{Host, Picked, ScriptedFiles};
+        use std::sync::Arc;
+
+        let files = Arc::new(ScriptedFiles::held());
+        let host = Host::builder(crate::APP).files(files.clone()).build();
+        let mut app =
+            WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default()).with_host(Arc::new(host));
+        app.run("text.insert", json!({"text": "Unsaved article"})).unwrap();
+        app.run("mardok.settings", json!({"journal": "test"})).unwrap();
+        app.run("ui.tab", json!({"tab": "Mardok"})).unwrap();
+        let before = app.session.doc.clone();
+        let mut harness = crate::test_harness::builder().with_size(egui::vec2(1600.0, 1000.0)).build_eframe(|_| app);
+        harness.run_steps(4);
+        let import = harness.get_by_role_and_label(Role::Button, "Import Article…");
+        assert!(!import.accesskit_node().is_disabled());
+        import.focus();
+        harness.key_press(egui::Key::Enter);
+        harness.run_steps(4);
+        assert!(harness.state().file_dialog_open());
+        files.answer(Picked::Cancelled);
+        harness.run_steps(4);
+        assert!(!harness.state().file_dialog_open());
+        assert!(harness.state().session.doc.same_content(&before));
+        assert!(harness.state().session.dirty);
+        assert!(!harness.state().session.mardok.busy());
+    }
 
     #[test]
     fn choosing_an_xml_file_preserves_the_edited_article_when_cancelled() {

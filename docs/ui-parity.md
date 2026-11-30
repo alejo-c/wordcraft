@@ -1,5 +1,7 @@
 # UI parity with Microsoft Word
 
+Status: 2026-11-30. The local Mardok tab imports DOCX, ODT, JSON, IDML and DesignCraft articles. Desktop acceptance remains pending.
+
 Status: 2026-11-23. Helix smooth-scroll plugin bindings use native page movements; other plugin commands remain unsupported. Interactive acceptance remains pending.
 Status: 2026-11-21. Web Layout line numbers use a fixed compact gutter. Interactive acceptance remains pending.
 Status: 2026-11-18. Helix uses Layout line numbering and WordCraft shortcuts in Insert mode. Interactive acceptance remains pending.
@@ -183,6 +185,7 @@ Right-click and Shift+F10 keep the compact suggestions menu. The pane is shared 
 Page Setup's margin, paper-size and document-grid number boxes scroll long text inside the field instead of enlarging the dialog (#5650). Readiness estimates unchanged. Accepted long margin values also stay inside the field after focus leaves; their accepted range, units and parsing are unchanged.
 
 ## Revision history
+- 2026-11-30: Mardok Import Article uses the standard picker, preserves unsaved work and directs validation to imported outputs.
 - 2026-11-17: Spotlight badges moved outside the page in a dedicated canvas gutter.
 
 - 2026-11-13: Added native spotlight with saved visibility and blocks opposite the Styles pane; see spotlight.md.

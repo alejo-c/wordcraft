@@ -11,3 +11,4 @@ Format: one line per completed task, newest last, at most 20 words. Architecture
 - Resolved the main-to-custom merge, preserving Helix and Spotlight alongside upstream Backstage and paste fixes.
 - Helix reuses Layout line numbering, and Insert routes shortcuts through WordCraft.
 - Web Layout line numbers use a fixed compact gutter independent of print margins.
+- Added local Mardok article import with supported input formats, preserved edits, and imported validation context.

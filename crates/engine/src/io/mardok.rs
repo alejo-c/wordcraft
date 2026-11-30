@@ -143,6 +143,9 @@ fn parse_input_format(path: &Path) -> Option<InputFormat> {
     match input_format(path)? {
         "docx" => Some(InputFormat::DOCX),
         "odt" => Some(InputFormat::ODT),
+        "json" => Some(InputFormat::JSON),
+        "idml" => Some(InputFormat::IDML),
+        "designcraft" => Some(InputFormat::DesignCraft),
         _ => None,
     }
 }
@@ -162,11 +165,13 @@ fn parse_output_format(name: &str) -> Option<OutputFormat> {
 }
 
 pub(super) fn prepare_task(s: &Session, action: &str, explicit_input: Option<&Path>) -> Result<Task, CmdError> {
-    let input = explicit_input.or(s.path.as_deref()).ok_or_else(|| failed("Choose an input file"))?;
+    let input = explicit_input
+        .or_else(|| if action == "parse" { s.path.as_deref() } else { s.mardok.article_input(s.path.as_deref()) })
+        .ok_or_else(|| failed("Choose an input file"))?;
     let settings = &s.mardok.settings;
     match action {
-        "parse" => {
-            let input_format = parse_input_format(input).ok_or_else(|| failed("DOCX or ODT input required"))?;
+        "parse" | "import" => {
+            let input_format = parse_input_format(input).ok_or_else(|| failed("DOCX, ODT, JSON, IDML or DesignCraft input required"))?;
             let formats: Vec<OutputFormat> = settings.formats.iter().filter_map(|f| parse_output_format(f)).collect();
             if formats.is_empty() {
                 return Err(failed("Select at least one output format"));
@@ -227,6 +232,13 @@ pub(super) fn start(s: &mut Session, action: &str, explicit_input: Option<&Path>
     s.mardok.job = Some(Job { receiver, _handle: handle });
     s.mardok.action = Some(action.into());
     s.mardok.input = explicit_input.map(Path::to_path_buf).or_else(|| s.path.clone());
+    if action == "import" {
+        s.mardok.imported_input = explicit_input.map(Path::to_path_buf);
+    } else if action == "parse" {
+        s.mardok.imported_input = None;
+    } else if action != "xml" {
+        s.mardok.input = s.mardok.article_input(s.path.as_deref()).map(Path::to_path_buf);
+    }
     s.mardok.outcome = None;
     s.mardok.report = Value::Null;
     s.mardok.open = true;
