@@ -1,1 +1,51 @@
-cargo b -r -p wordcraft --locked && cp ./target/release/wordcraft ~/.local/share/cargo/bin/
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
+BIN_DIR="${CARGO_HOME:-$HOME/.local/share/cargo}/bin"
+
+# Release profile overrides (kept out of Cargo.toml so dev/CI builds stay unchanged).
+# Keep panic=unwind (default): production code relies on catch_unwind (font decoding,
+# render context pool, Zotero, Mardok, craft-pdf).
+export CARGO_INCREMENTAL=0
+export CARGO_PROFILE_RELEASE_OPT_LEVEL="${CARGO_PROFILE_RELEASE_OPT_LEVEL:-3}"
+# Default to thin LTO: fat LTO + AVX2 (-C target-cpu=native) hits an LLVM 23 / rustc 1.99+
+# instruction-selection ICE in libbz2-rs-sys::compress::compress_block (rust-lang/rust#165551).
+export CARGO_PROFILE_RELEASE_LTO="${CARGO_PROFILE_RELEASE_LTO:-thin}"
+export CARGO_PROFILE_RELEASE_CODEGEN_UNITS="${CARGO_PROFILE_RELEASE_CODEGEN_UNITS:-1}"
+export CARGO_PROFILE_RELEASE_DEBUG=0
+export CARGO_PROFILE_RELEASE_STRIP="${CARGO_PROFILE_RELEASE_STRIP:-symbols}"
+
+# Prevent GCC/Clang LTO bitcode mismatches in native C/C++ dependencies (as in the AUR PKGBUILD).
+export CFLAGS="${CFLAGS:+$CFLAGS }-fno-lto"
+export CXXFLAGS="${CXXFLAGS:+$CXXFLAGS }-fno-lto"
+
+# Tune codegen for this machine's CPU (AVX2/FMA/BMI2/etc. for vello_cpu rasterization & layout)
+# and reduce binary size + runtime RSS via ICF, dead-section/as-needed stripping, and RELR relocs.
+EXTRA_RUSTFLAGS=("-C" "target-cpu=native")
+if command -v ld.lld >/dev/null 2>&1; then
+  EXTRA_RUSTFLAGS+=(
+    "-C" "link-arg=-fuse-ld=lld"
+    "-C" "link-arg=-Wl,--as-needed,--gc-sections,--icf=safe,-O2,-z,pack-relative-relocs"
+  )
+else
+  EXTRA_RUSTFLAGS+=(
+    "-C" "link-arg=-Wl,--as-needed,--gc-sections,-O2"
+  )
+fi
+export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }${EXTRA_RUSTFLAGS[*]}"
+
+cd "$ROOT"
+cargo build --release -p wordcraft --locked "$@"
+
+SRC="$TARGET_DIR/${CARGO_BUILD_TARGET:+$CARGO_BUILD_TARGET/}release/wordcraft"
+DEST="$BIN_DIR/wordcraft"
+TMP="$BIN_DIR/.wordcraft.tmp.$$"
+trap 'rm -f "$TMP"' EXIT
+
+install -Dm0755 "$SRC" "$TMP"
+mv -f "$TMP" "$DEST"
+trap - EXIT
+
+ls -lh "$DEST"
