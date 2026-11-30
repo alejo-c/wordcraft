@@ -448,6 +448,51 @@ fn helix_cursor_movement_keeps_page_revision_stable_in_web_layout() {
     assert!(!h.state().canvas.line_number_overlays.is_empty(), "Helix renders visible line numbers through the screen overlay cache");
 }
 
+/// Scrolling through a tall Web Layout document paints crisp 1:1 tiles immediately on every scroll
+/// frame instead of waiting for `PageView`'s held/deferred detail texture, queues no background
+/// page-raster jobs, and releases tiles when leaving Web Layout.
+#[test]
+fn web_layout_scrolling_paints_crisp_tiles_without_dropping_detail() {
+    let jobs = std::sync::Arc::new(craft::host::ManualJobs::new());
+    let host = craft::host::Host::builder(crate::APP).i18n(crate::i18n::catalogs()).lang(craft::i18n::Lang::EN).jobs(jobs.clone()).build();
+    let text = (0..500).map(|i| format!("Paragraph {i}: crisp Web Layout scrolling text.")).collect::<Vec<_>>().join("\n");
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text(&text)), Default::default())
+        .with_host(std::sync::Arc::new(host));
+    a.run("ui.animations", json!({"value": "off"})).unwrap();
+    a.run("view.webLayout", json!({})).unwrap();
+    let mut h = crate::test_harness::builder().with_size(egui::vec2(1280.0, 800.0)).build_eframe(|_| a);
+    steps(&mut h, 3);
+
+    let page_h = h.state_mut().session.layout().pages[0].h;
+    assert!(page_h > 5000.0, "tall Web Layout page exceeds texture_side ({page_h} pt)");
+    assert!(h.state().canvas.web_tiles.last_painted >= 1, "initial Web Layout frame paints crisp tiles");
+    assert_eq!(jobs.waiting(), 0, "Web Layout skips PageView's low-res whole-page and deferred detail jobs");
+
+    let factor = h.state().ui.touchpad_scroll_speed.touchpad_factor();
+    for step_idx in 0..8 {
+        h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(640.0, 400.0)));
+        h.input_mut().events.push(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -700.0 / factor),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+            source: egui::MouseWheelSource::Unknown,
+        });
+        h.step();
+        assert!(
+            h.state().canvas.web_tiles.last_painted >= 1,
+            "scroll frame {step_idx} paints crisp tiles immediately without falling back to blurry base texture"
+        );
+        assert_eq!(jobs.waiting(), 0, "scroll frame {step_idx} queues no deferred PageView detail jobs");
+    }
+    assert!(h.state().canvas.view.offset.1 > 4000.0, "scrolled deep into the tall Web Layout page: {}", h.state().canvas.view.offset.1);
+    assert!(h.state().canvas.web_tiles.total_bytes() <= 64 * 1024 * 1024, "tile cache stays within its memory budget");
+
+    h.state_mut().run("view.printLayout", json!({})).unwrap();
+    steps(&mut h, 2);
+    assert_eq!(h.state().canvas.web_tiles.len(), 0, "leaving Web Layout releases cached Web Layout tiles");
+}
+
 // ---------------------------------------------------------------------------------------
 // Comment balloons and drafts
 // ---------------------------------------------------------------------------------------

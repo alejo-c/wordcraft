@@ -30,6 +30,9 @@ pub(super) struct WordPages {
     options: wordcraft_render::RenderOptions,
     /// The page a drag took an object off, and the object: rendered without it.
     hidden: Option<(usize, Pos)>,
+    /// When true, Web Layout's crisp tile cache paints the pages directly instead of `PageView`'s
+    /// whole-page + deferred detail textures.
+    skip_render: bool,
 }
 
 impl WordPages {
@@ -39,12 +42,48 @@ impl WordPages {
         let view = view_key(app, dim_body, hidden.as_ref().map(|(_, p)| p));
         let options = page_render_options(app, dim_body);
         let doc = Arc::new(page_doc(app).clone());
-        WordPages { doc, layout: layout.clone(), keys: RefCell::new(std::mem::take(&mut app.canvas.page_keys)), view, options, hidden }
+        WordPages {
+            doc,
+            layout: layout.clone(),
+            keys: RefCell::new(std::mem::take(&mut app.canvas.page_keys)),
+            view,
+            options,
+            hidden,
+            skip_render: false,
+        }
+    }
+
+    /// Skip `PageView`'s own raster jobs when the canvas paints crisp tiles directly.
+    pub(super) fn skip_render(mut self, skip: bool) -> Self {
+        self.skip_render = skip;
+        self
     }
 
     /// The pass's document snapshot, shared with the accessibility describer so the pass holds one copy.
     pub(super) fn doc(&self) -> Arc<Document> {
         Arc::clone(&self.doc)
+    }
+
+    /// Borrow of the pass's document snapshot for synchronous tile rendering.
+    pub(super) fn doc_ref(&self) -> &Document {
+        &self.doc
+    }
+
+    /// Borrow of the pass's layout snapshot for synchronous tile rendering.
+    pub(super) fn layout_ref(&self) -> &DocLayout {
+        &self.layout
+    }
+
+    /// Content + view fingerprint of `page`, using this pass's cached `PageKeys`.
+    pub(super) fn page_key(&self, page: usize) -> u64 {
+        page_shows(&mut self.keys.borrow_mut(), &self.layout, page, self.view)
+    }
+
+    /// Render options for `page`, with any dragged-off object hidden.
+    pub(super) fn render_options(&self, page: usize) -> wordcraft_render::RenderOptions {
+        let mut options = self.options.clone();
+        options.display.hide_object = self.hidden.as_ref().filter(|(hidden, _)| *hidden == page).map(|(_, pos)| pos.clone());
+        options
     }
 
     /// The page fingerprints, to put back into the canvas state.
@@ -61,6 +100,9 @@ impl ThumbSource<usize> for WordPages {
     }
 
     fn render(&self, page: &usize, request: &ThumbRequest) -> ThumbRender {
+        if self.skip_render {
+            return ThumbRender::Blank;
+        }
         let index = *page;
         let Some(p) = self.layout.pages.get(index) else { return ThumbRender::Blank };
         let (pw, ph) = (dim(p.w, 1e5) as f32, dim(p.h, 1e6) as f32);

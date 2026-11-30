@@ -2269,3 +2269,30 @@ fn a_picture_too_large_to_decode_says_so_in_its_box() {
     assert!(grid.iter().flatten().any(|p| *p == Some(false)), "a damaged picture keeps its grey placeholder");
     assert!(!grid.iter().flatten().any(|p| *p == Some(true)), "with no size message");
 }
+
+/// Adjacent tiles rendered with `render_tile` match `render_page` pixel-for-pixel across their
+/// seam, including glyphs cut by the tile boundary at a non-integer scale.
+#[test]
+fn render_tile_matches_render_page_across_boundary() {
+    let text = (0..30).map(|i| format!("Line {i}: crisp text rendered across tile seams.")).collect::<Vec<_>>().join("\n");
+    let d = Document::from_text(&text);
+    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+    let page = &l.pages[0];
+    let scale = 4.0 / 3.0;
+    let opts = RenderOptions::default();
+    let full = render_page(&d, page, scale as f32, &opts);
+    let split = full.height / 2;
+    let top = render_tile(&d, page, (0, 0), (full.width, split), f64::from(scale as f32), &opts);
+    let bottom = render_tile(&d, page, (0, split), (full.width, full.height - split), f64::from(scale as f32), &opts);
+    assert_eq!(top.width, full.width);
+    assert_eq!(top.height, split);
+    assert_eq!(bottom.width, full.width);
+    assert_eq!(bottom.height, full.height - split);
+    let row_bytes = full.width as usize * 4;
+    let max_diff = |a: &[u8], b: &[u8]| a.iter().zip(b).map(|(x, y)| x.abs_diff(*y)).max().unwrap_or(0);
+    assert_eq!(max_diff(&top.pixels, &full.pixels[..split as usize * row_bytes]), 0, "top tile matches full page");
+    assert!(
+        max_diff(&bottom.pixels, &full.pixels[split as usize * row_bytes..]) <= 1,
+        "bottom tile matches full page across seam within 1-LSB float rounding"
+    );
+}

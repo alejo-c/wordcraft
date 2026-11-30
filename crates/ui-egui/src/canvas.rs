@@ -47,6 +47,7 @@ mod reading_metrics;
 pub(crate) mod rulers;
 mod source;
 mod story;
+mod web_tiles;
 
 pub use balloons::{deselect_balloon, select_balloon};
 use context_menu::ContextAsk;
@@ -260,6 +261,9 @@ pub struct CanvasState {
     /// Cached screen overlays for Helix relative line numbers, kept outside page rasters so
     /// cursor movement never invalidates cached page/detail tiles.
     pub(crate) line_number_overlays: Vec<cursor::LineNumberOverlay>,
+    /// Crisp 1:1 device-pixel tile cache for Web Layout, so scrolling never falls back to a
+    /// downscaled whole-page texture while `PageView` holds its detail texture.
+    pub(crate) web_tiles: web_tiles::WebTileCache,
     /// The last previewed table's layout, the copy of the document it was laid out from and the
     /// copy's selection, with what it was laid out for (command, params, document id, revision,
     /// selection, and the document's own layout, which a view change replaces), so a still pointer
@@ -475,6 +479,7 @@ impl Default for CanvasState {
             preview_scroll: None,
             scrollbar_drag: None,
             line_number_overlays: Vec::new(),
+            web_tiles: web_tiles::WebTileCache::default(),
             table_preview_layout: None,
         }
     }
@@ -733,6 +738,7 @@ fn paper_color(app: &WordApp) -> Color32 {
 
 /// Read Mode: the reading columns, with the page-turn row under them.
 fn show_reading(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rect, metrics: &ReadingMetrics) {
+    app.canvas.web_tiles.clear();
     let zoom = app.session.view.read_zoom.clamp(0.75, 1.5);
     let paper = DataColor::new(paper_color(app));
     let columns = Rect::from_min_max(full.min, pos2(full.max.x, (full.max.y - metrics.nav_bar).max(full.min.y)));
@@ -952,6 +958,9 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
     let areas = mark_areas(app, layout, &selected);
     let bodies: Vec<(f64, f64)> = layout.pages.iter().map(|p| (f64::from(p.body.y), f64::from(p.body.bottom()))).collect();
     let is_web = app.session.view.mode == wordcraft_layout::ViewMode::Web;
+    if !is_web {
+        app.canvas.web_tiles.clear();
+    }
     let show_rulers = app.session.view.ruler
         && app.session.view.mode == wordcraft_layout::ViewMode::Print
         && crate::chrome::Screen::of(&app.session.view) == crate::chrome::Screen::Normal;
@@ -967,7 +976,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
     if let Some(gutter_rect) = web_gutter_rect {
         ui.painter().with_clip_rect(full).rect_filled(gutter_rect, 0.0, paper_fill);
     }
-    let source = source::WordPages::new(app, layout, dim_body, hidden);
+    let source = source::WordPages::new(app, layout, dim_body, hidden).skip_render(is_web);
     // The describer owns its snapshot, as the source does, so the page view can hold it while the body edits the app.
     let described = preview_sel(app).unwrap_or(app.session.sel_ends()).clone();
     let describer = crate::a11y::DocumentDescriber::new(source.doc(), layout.clone(), (described.anchor.clone(), described.focus.clone()));
@@ -1004,6 +1013,9 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
         .show_at(ui, view_rect, |ui, body| {
             body_rect = body.rect;
             body_view = Some(body.view);
+            if is_web {
+                web_tiles::paint(&mut app.canvas.web_tiles, ui, &source, body);
+            }
             // Canvas controls take their presses first, then the tool host runs, then the caret shows over them.
             TextMarks::over(body.pages).areas(&areas).show_at(ui, body.rect);
             gridlines::show(app, ui, layout, body);
@@ -1188,7 +1200,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
         let ctx = ui.ctx().clone();
         app.canvas.focus_page(&ctx);
     }
-    app.canvas.resident_pictures = out.resident_pictures();
+    app.canvas.resident_pictures = if is_web { app.canvas.web_tiles.len() } else { out.resident_pictures() };
     app.canvas.view = state;
     if out.toggle_white_space {
         let _ = app.run("view.hideWhiteSpace", json!({"value": !app.session.view.hide_white_space}));

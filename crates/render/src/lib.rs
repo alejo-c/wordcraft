@@ -1280,6 +1280,14 @@ pub fn render_area(doc: &Document, page: &Page, area: wordcraft_geom::Rect, scal
     render_region(doc, page, pw, ph, view, opts)
 }
 
+/// Render an exact `size` (`(w, h)`) pixel tile starting at device pixel `origin` (`(x0, y0)`) of
+/// `page` at `scale` device pixels per page point.
+pub fn render_tile(doc: &Document, page: &Page, origin: (u32, u32), size: (u32, u32), scale: f64, opts: &RenderOptions) -> Rendered {
+    let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+    let view = Affine::translate((-f64::from(origin.0), -f64::from(origin.1))) * Affine::scale(scale);
+    render_region(doc, page, size.0, size.1, view, opts)
+}
+
 /// Draw `items` (page points) alone, on nothing, over the page `area` (points) at `scale` px/pt:
 /// no paper, no watermark. A dragged object's preview.
 pub fn render_items(doc: &Document, items: &[Draw], area: wordcraft_geom::Rect, scale: f32, opts: &RenderOptions) -> Rendered {
