@@ -819,3 +819,154 @@ fn fallback_page_input_guard_prevents_normal_mode_mutations_without_raw_hook() {
     assert_eq!(h.state().session.rev(), initial_rev);
     assert_eq!(h.state().session.sel.focus.path, wordcraft_doc::Path(vec![1]));
 }
+
+fn helix_caret_screen(h: &mut egui_kittest::Harness<'static, WordApp>) -> (f32, f32, egui::Rect) {
+    let app = h.state_mut();
+    let pos = wordcraft_engine::cmd::helix::cursor(&app.session);
+    let layout = app.session.layout();
+    let c = layout.caret_on(&pos, app.session.page_hint).expect("caret must exist on a page");
+    let placed = app.canvas.shown.pages.iter().find(|p| p.page == c.page).expect("caret's page must be visible after alignment");
+    let top_left = placed.to_screen(craft::behavior::kurbo::Point::new(f64::from(c.x), f64::from(c.top)));
+    (top_left.y, c.height * placed.scale as f32, app.canvas.shown.view)
+}
+
+#[test]
+fn full_runtime_view_alignment_scrolls_caret_to_top_center_and_bottom() {
+    let text = (0..180).map(|i| format!("Line {i:03} with enough text for multi-page scrolling.")).collect::<Vec<_>>().join("\n");
+    for web_layout in [false, true] {
+        let mut h = runtime_harness(&text);
+        if web_layout {
+            h.state_mut().run("view.webLayout", json!({})).unwrap();
+            for _ in 0..4 {
+                crate::test_harness::frame(&mut h);
+            }
+        }
+        // Move to a line near the middle of the document so top/centre/bottom all have scroll room.
+        h.state_mut().run("caret.set", json!({"pos": wordcraft_doc::Pos::body(90, 0)})).unwrap();
+        h.state_mut().run("select.helixCursor", json!({})).unwrap();
+        for _ in 0..3 {
+            crate::test_harness::frame(&mut h);
+        }
+        let sel_before = h.state().session.sel.clone();
+
+        // zt: caret aligns with the top of the view.
+        runtime_tap_char(&mut h, Key::Z, "z");
+        runtime_tap_char(&mut h, Key::T, "t");
+        crate::test_harness::frame(&mut h);
+        let (y_top, h_top, view) = helix_caret_screen(&mut h);
+        let off_top = h.state().canvas.view.offset.1;
+        assert!((y_top - view.min.y).abs() <= 4.0, "zt should place caret near top (web={web_layout}, y={y_top}, view_top={})", view.min.y);
+
+        // zz: caret aligns with the centre of the view.
+        runtime_tap_char(&mut h, Key::Z, "z");
+        runtime_tap_char(&mut h, Key::Z, "z");
+        crate::test_harness::frame(&mut h);
+        let (y_center, h_center, view) = helix_caret_screen(&mut h);
+        let off_center = h.state().canvas.view.offset.1;
+        let expected_center = view.min.y + (view.height() - h_center) * 0.5;
+        assert!((y_center - expected_center).abs() <= 4.0, "zz should centre caret (web={web_layout}, y={y_center}, expected={expected_center})");
+        assert!(off_top > off_center, "zt scrolls further down than zz (web={web_layout})");
+
+        // zb: caret aligns with the bottom of the view.
+        runtime_tap_char(&mut h, Key::Z, "z");
+        runtime_tap_char(&mut h, Key::B, "b");
+        crate::test_harness::frame(&mut h);
+        let (y_bottom, h_bottom, view) = helix_caret_screen(&mut h);
+        let off_bottom = h.state().canvas.view.offset.1;
+        let expected_bottom = view.max.y - h_bottom;
+        assert!(
+            (y_bottom - expected_bottom).abs() <= 4.0,
+            "zb should place caret near bottom (web={web_layout}, y={y_bottom}, expected={expected_bottom}, h_top={h_top})"
+        );
+        assert!(off_center > off_bottom, "zz scrolls further down than zb (web={web_layout})");
+
+        // Scroll far away so the caret is off-screen, then zm brings it back to the centre.
+        h.state_mut().canvas.view.offset.1 = 0.0;
+        h.state_mut().canvas.scroll_to_caret = false;
+        crate::test_harness::frame(&mut h);
+        runtime_tap_char(&mut h, Key::Z, "z");
+        runtime_tap_char(&mut h, Key::M, "m");
+        crate::test_harness::frame(&mut h);
+        let (y_mid, h_mid, view) = helix_caret_screen(&mut h);
+        let expected_mid = view.min.y + (view.height() - h_mid) * 0.5;
+        assert!(
+            (y_mid - expected_mid).abs() <= 4.0,
+            "zm should centre caret even from off-screen (web={web_layout}, y={y_mid}, expected={expected_mid})"
+        );
+        assert_eq!(h.state().session.sel, sel_before);
+        assert!(h.state().canvas.helix_align.is_none());
+    }
+}
+
+#[test]
+fn full_runtime_custom_view_alignment_and_compound_bindings_scroll_view() {
+    let text = (0..180).map(|i| format!("Paragraph {i:03} content.")).collect::<Vec<_>>().join("\n");
+    let mut h = runtime_harness(&text);
+    h.state_mut().helix_config = Some(
+        r#"
+[keys.normal]
+"C-d" = ["half_page_down", "align_view_center"]
+[keys.normal.z]
+t = "align_view_top"
+m = "align_view_middle"
+b = "align_view_bottom"
+"#
+        .parse()
+        .unwrap(),
+    );
+    h.state_mut().run("caret.set", json!({"pos": wordcraft_doc::Pos::body(80, 0)})).unwrap();
+    h.state_mut().run("select.helixCursor", json!({})).unwrap();
+    for _ in 0..3 {
+        crate::test_harness::frame(&mut h);
+    }
+
+    // Custom [keys.normal.z] bindings: zt, zm (align_view_middle), zb.
+    runtime_tap_char(&mut h, Key::Z, "z");
+    runtime_tap_char(&mut h, Key::T, "t");
+    crate::test_harness::frame(&mut h);
+    let (y_top, _, view) = helix_caret_screen(&mut h);
+    assert!((y_top - view.min.y).abs() <= 4.0, "custom zt should align top (y={y_top}, view_top={})", view.min.y);
+
+    runtime_tap_char(&mut h, Key::Z, "z");
+    runtime_tap_char(&mut h, Key::M, "m");
+    crate::test_harness::frame(&mut h);
+    let (y_mid, h_mid, view) = helix_caret_screen(&mut h);
+    let expected_mid = view.min.y + (view.height() - h_mid) * 0.5;
+    assert!((y_mid - expected_mid).abs() <= 4.0, "custom zm (align_view_middle) should centre (y={y_mid}, expected={expected_mid})");
+
+    runtime_tap_char(&mut h, Key::Z, "z");
+    runtime_tap_char(&mut h, Key::B, "b");
+    crate::test_harness::frame(&mut h);
+    let (y_bottom, h_bottom, view) = helix_caret_screen(&mut h);
+    assert!((y_bottom - (view.max.y - h_bottom)).abs() <= 4.0, "custom zb should align bottom");
+
+    // Compound binding: C-d moves half a page down AND centres the view without scroll_to_caret overriding it.
+    let before_path = h.state().session.sel.focus.path.clone();
+    let ctrl = Modifiers { ctrl: true, command: !cfg!(target_os = "macos"), ..Default::default() };
+    runtime_batch(
+        &mut h,
+        vec![
+            Event::Key { key: Key::D, physical_key: Some(Key::D), pressed: true, repeat: false, modifiers: ctrl },
+            Event::Key { key: Key::D, physical_key: Some(Key::D), pressed: false, repeat: false, modifiers: ctrl },
+        ],
+    );
+    crate::test_harness::frame(&mut h);
+    assert!(h.state().session.sel.focus.path > before_path, "C-d should move down");
+    let (y_cd, h_cd, view) = helix_caret_screen(&mut h);
+    let expected_cd = view.min.y + (view.height() - h_cd) * 0.5;
+    assert!((y_cd - expected_cd).abs() <= 4.0, "compound C-d + align_view_center should centre caret (y={y_cd}, expected={expected_cd})");
+
+    // Built-in zj / zk scroll the view without moving the selection.
+    let sel = h.state().session.sel.clone();
+    let before_off = h.state().canvas.view.offset.1;
+    runtime_tap_char(&mut h, Key::Z, "z");
+    runtime_tap_char(&mut h, Key::J, "j");
+    crate::test_harness::frame(&mut h);
+    assert!(h.state().canvas.view.offset.1 > before_off, "zj should scroll down");
+    let after_down = h.state().canvas.view.offset.1;
+    runtime_tap_char(&mut h, Key::Z, "z");
+    runtime_tap_char(&mut h, Key::K, "k");
+    crate::test_harness::frame(&mut h);
+    assert!(h.state().canvas.view.offset.1 < after_down, "zk should scroll up");
+    assert_eq!(h.state().session.sel, sel);
+}

@@ -766,6 +766,7 @@ fn show_reading(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: R
     app.canvas.viewed_page = None;
     app.canvas.read_first_visible = reading_page_start(layout, app.canvas.reading.column);
     app.canvas.scroll_to_caret = false;
+    app.canvas.helix_align = None;
     // The text menu stays available in Reading Mode (copying and looking things up): opened by
     // `ui.contextMenu`, or by a right click on the columns. The bar over it is off (`context_menu_visible`).
     let ask = app.canvas.context_request.take().or_else(|| {
@@ -920,6 +921,85 @@ fn page_view_rects(app: &WordApp, ui: &Ui, full: Rect, is_web: bool, show_rulers
     }
 }
 
+struct HelixAlignPass<'a> {
+    layout: &'a DocLayout,
+    out: &'a craft::pages::ui::PageViewOutput,
+    rects: &'a [Rect],
+    body_rect: Rect,
+    view_area: Rect,
+    held: bool,
+    ran: bool,
+    layout_changed: bool,
+}
+
+/// Aligns the scroll offset vertically so the Helix caret sits at the top (`zt`), centre
+/// (`zz`/`zc`/`zm`) or bottom (`zb`) of `view_area`.
+fn apply_helix_align(app: &mut WordApp, ui: &Ui, pass: HelixAlignPass<'_>, state: &mut PageViewState) {
+    if pass.held || app.canvas.helix_align.is_none() || pass.layout_changed {
+        return;
+    }
+    if !pass.ran || app.canvas.shown.view != pass.body_rect {
+        ui.ctx().request_repaint();
+        return;
+    }
+    let Some(align) = app.canvas.helix_align.take() else { return };
+    app.canvas.scroll_to_caret = false;
+    app.canvas.nav_to_caret = false;
+    let pos = if crate::keys::helix::block_caret(app) {
+        wordcraft_engine::cmd::helix::cursor(&app.session)
+    } else {
+        preview_sel(app).unwrap_or(app.session.sel_ends()).focus.clone()
+    };
+    let Some(c) = pass.layout.caret_on(&pos, app.session.page_hint) else { return };
+    let view_area = pass.view_area;
+    let view_h = f64::from(view_area.height());
+    let room = (pass.out.layout.size.height - view_h).max(0.0);
+    let frac = match align {
+        egui::Align::Min => 0.0,
+        egui::Align::Center => 0.5,
+        egui::Align::Max => 1.0,
+    };
+    let target_y = if let Some(placed) = pass.out.pages.iter().find(|p| p.page == c.page) {
+        let top_left = placed.to_screen(Point::new(f64::from(c.x), f64::from(c.top)));
+        let caret_h = f64::from(c.height.max(0.0)) * placed.scale;
+        let target_top = f64::from(view_area.min.y) + (view_h - caret_h).max(0.0) * frac;
+        state.offset.1 + (f64::from(top_left.y) - target_top)
+    } else if let Some(rect) = pass.rects.get(c.page) {
+        let page_h = f64::from(pass.layout.pages.get(c.page).map_or(1.0, |p| p.h.max(1.0)));
+        let s = f64::from(rect.height()) / page_h;
+        let caret_top = f64::from(rect.min.y) + f64::from(c.top) * s;
+        let caret_h = f64::from(c.height.max(0.0)) * s;
+        let target_top = f64::from(view_area.min.y) + (view_h - caret_h).max(0.0) * frac;
+        state.offset.1 + (caret_top - target_top)
+    } else if let Some(r) = pass.out.layout.rects.get(c.page) {
+        let page_h = f64::from(pass.layout.pages.get(c.page).map_or(1.0, |p| p.h.max(1.0)));
+        let s = r.height() / page_h;
+        let caret_top = r.y0 + f64::from(c.top) * s;
+        let caret_h = f64::from(c.height.max(0.0)) * s;
+        caret_top - (view_h - caret_h).max(0.0) * frac
+    } else {
+        return;
+    };
+    if !target_y.is_finite() {
+        return;
+    }
+    let target_y = target_y.clamp(0.0, room);
+    let changed = (target_y - state.offset.1).abs() > 0.5;
+    state.offset.1 = target_y;
+    state.go_to = None;
+    if state.continuous && !pass.out.layout.rects.is_empty() {
+        let mid = target_y + view_h / 2.0;
+        let last = pass.out.layout.rects.len().saturating_sub(1);
+        state.current = pass.out.layout.rects.iter().zip(&pass.out.layout.bands).position(|(r, &(_, b))| r.y0 + b + 0.5 > mid).unwrap_or(last);
+    }
+    if changed {
+        ui.ctx().request_discard("helix view alignment");
+        if !ui.ctx().will_discard() {
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
 /// The page view and everything shown over it.
 fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rect) {
     // The document's layout the pages are drawn from: the pass's keys and press run inside the page view, after the
@@ -928,8 +1008,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
     let mut state = std::mem::take(&mut app.canvas.view);
     sync_view_state(app, &mut state);
     let before = (state.zoom, state.fit);
-    if app.canvas.nav_to_caret {
-        app.canvas.nav_to_caret = false;
+    if std::mem::take(&mut app.canvas.nav_to_caret) && app.canvas.helix_align.is_none() {
         let c = layout.caret_on(&preview_sel(app).unwrap_or(app.session.sel_ends()).focus, app.session.page_hint);
         if let Some(c) = c
             && let Some(page) = layout.pages.get(c.page)
@@ -1043,6 +1122,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
                 let fresh = app.session.layout();
                 caret_after = fresh.caret_on(&preview_sel(app).unwrap_or(app.session.sel_ends()).focus, app.session.page_hint);
                 if app.canvas.scroll_to_caret
+                    && app.canvas.helix_align.is_none()
                     && !held
                     && let Some(c) = &caret_after
                 {
@@ -1112,7 +1192,8 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
     }
     // This pass's own input changed the document under the pages it drew: run the pass again, so the frame that
     // delivers a key paints its text (production laid out and painted in the one pass) rather than the next frame.
-    if ran && !Arc::ptr_eq(&laid_before, &app.session.layout()) {
+    let layout_changed = ran && !Arc::ptr_eq(&laid_before, &app.session.layout());
+    if layout_changed {
         ui.ctx().request_discard("the page's input changed the document");
     }
     // The caret's page was not placed this pass: the whole layout says where it lies on screen, so the follow moves the
@@ -1151,6 +1232,8 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
         state.go_to = Some(GoTo::Top { page: go.0, fraction: go.1 });
         ui.ctx().request_repaint();
     }
+    let view_area = body_view.map_or(body_rect, |v| v.rect);
+    apply_helix_align(app, ui, HelixAlignPass { layout, out: &out, rects: &rects, body_rect, view_area, held, ran, layout_changed }, &mut state);
     // Dragging a selection past the view's edge scrolls on.
     if let Some(step) = tool_response.as_ref().and_then(|r| r.scroll)
         && let Some(view) = body_view

@@ -294,14 +294,26 @@ fn repeat_insert(app: &mut WordApp) -> Result<(), String> {
 fn character(app: &mut WordApp, text: &str) -> Result<(), String> {
     if let Some(pending) = app.canvas.helix.pending.take() {
         match pending {
-            Pending::View => {
-                app.canvas.helix_align = match text {
-                    "t" => Some(egui::Align::Min),
-                    "z" | "c" | "m" => Some(egui::Align::Center),
-                    "b" => Some(egui::Align::Max),
-                    _ => None,
-                };
-            }
+            Pending::View => match text {
+                "t" => {
+                    app.canvas.helix_align = Some(egui::Align::Min);
+                    app.canvas.scroll_to_caret = false;
+                    app.canvas.nav_to_caret = false;
+                }
+                "z" | "c" | "m" => {
+                    app.canvas.helix_align = Some(egui::Align::Center);
+                    app.canvas.scroll_to_caret = false;
+                    app.canvas.nav_to_caret = false;
+                }
+                "b" => {
+                    app.canvas.helix_align = Some(egui::Align::Max);
+                    app.canvas.scroll_to_caret = false;
+                    app.canvas.nav_to_caret = false;
+                }
+                "j" => bindings::scroll(app, false)?,
+                "k" => bindings::scroll(app, true)?,
+                _ => {}
+            },
             Pending::Goto => match text {
                 "g" if app.canvas.helix.count != 0 => motion(app, "line")?,
                 "g" => motion(app, "docStart")?,

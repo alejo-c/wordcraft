@@ -100,7 +100,7 @@ fn resolve(name: &str) -> Option<Action> {
         "scroll_up" => Action::Scroll(true),
         "scroll_down" => Action::Scroll(false),
         "align_view_top" => Action::Align(egui::Align::Min),
-        "align_view_center" => Action::Align(egui::Align::Center),
+        "align_view_center" | "align_view_middle" => Action::Align(egui::Align::Center),
         "align_view_bottom" => Action::Align(egui::Align::Max),
         "find_next_char" => Action::Find(false, false, false),
         "find_prev_char" => Action::Find(true, false, false),
@@ -193,6 +193,8 @@ pub(super) fn scroll(app: &mut WordApp, up: bool) -> Result<(), String> {
     target.1 = (target.1 + f64::from(if up { -step } else { step })).max(0.0);
     app.canvas.view.offset = target;
     app.canvas.scroll_to_caret = false;
+    app.canvas.nav_to_caret = false;
+    app.canvas.helix_align = None;
     Ok(())
 }
 
@@ -248,7 +250,11 @@ fn run(app: &mut WordApp, action: Action) -> Result<(), String> {
         Action::ClipboardCopy => clipboard_copy(app)?,
         Action::ClipboardPaste(before, replace) => clipboard_paste(app, before, replace, true)?,
         Action::Delete(change) => delete(app, change, false)?,
-        Action::Align(align) => app.canvas.helix_align = Some(align),
+        Action::Align(align) => {
+            app.canvas.helix_align = Some(align);
+            app.canvas.scroll_to_caret = false;
+            app.canvas.nav_to_caret = false;
+        }
         Action::Scroll(up) => scroll(app, up)?,
         Action::Forward => {
             if app.session.sel.anchor > app.session.sel.focus {
