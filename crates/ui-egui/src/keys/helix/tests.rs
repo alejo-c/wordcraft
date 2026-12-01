@@ -499,6 +499,46 @@ fn open_lines_and_append_use_existing_edit_commands() {
 }
 
 #[test]
+fn open_lines_and_append_at_paragraph_end_stay_on_current_paragraph() {
+    let mut a = app("first\nsecond\nthird");
+    text(&mut a, "jgll");
+    assert_eq!(wordcraft_engine::cmd::helix::cursor(&a.session), wordcraft_doc::Pos::body(1, 6));
+    text(&mut a, "o");
+    text(&mut a, "below");
+    frame(&mut a, vec![press(Key::Escape, Modifiers::NONE)]);
+    assert_eq!(body(&a), "first\nsecond\nbelow\nthird");
+
+    let mut b = app("first\nsecond\nthird");
+    text(&mut b, "jgll");
+    text(&mut b, "O");
+    text(&mut b, "above");
+    frame(&mut b, vec![press(Key::Escape, Modifiers::NONE)]);
+    assert_eq!(body(&b), "first\nabove\nsecond\nthird");
+
+    let mut c = app("first\n\nthird");
+    text(&mut c, "j");
+    assert_eq!(wordcraft_engine::cmd::helix::cursor(&c.session), wordcraft_doc::Pos::body(1, 0));
+    text(&mut c, "o");
+    text(&mut c, "below");
+    frame(&mut c, vec![press(Key::Escape, Modifiers::NONE)]);
+    assert_eq!(body(&c), "first\n\nbelow\nthird");
+
+    let mut d = app("first\nsecond\nthird");
+    text(&mut d, "jx");
+    text(&mut d, "o");
+    text(&mut d, "below");
+    frame(&mut d, vec![press(Key::Escape, Modifiers::NONE)]);
+    assert_eq!(body(&d), "first\nsecond\nbelow\nthird");
+
+    let mut e = app("first\nsecond\nthird");
+    text(&mut e, "jgll");
+    text(&mut e, "A");
+    text(&mut e, "!");
+    frame(&mut e, vec![press(Key::Escape, Modifiers::NONE)]);
+    assert_eq!(body(&e), "first\nsecond!\nthird");
+}
+
+#[test]
 fn disabled_mode_keeps_standard_typing_and_prefs_round_trip() {
     let mut a = app("abcd");
     let prefs: Prefs = serde_json::from_value(serde_json::to_value(a.prefs()).unwrap()).unwrap();

@@ -188,7 +188,11 @@ fn motion(app: &mut WordApp, name: &str) -> Result<(), String> {
 
 fn insert(app: &mut WordApp, after: bool, line: bool) -> Result<(), String> {
     let (start, end) = app.session.sel.ordered();
-    let pos = if after { end } else { start };
+    let pos = if after {
+        if line || (start < end && end.off == 0 && end.path != start.path) { wordcraft_engine::cmd::helix::selection_end(&app.session) } else { end }
+    } else {
+        start
+    };
     app.run("caret.set", json!({"pos": pos}))?;
     if line {
         app.run(if after { "caret.end" } else { "caret.home" }, json!({}))?;
@@ -239,10 +243,12 @@ fn join_insert(app: &mut WordApp) {
 }
 
 fn open_line(app: &mut WordApp, above: bool) -> Result<(), String> {
-    insert(app, !above, false)?;
-    let mut pos = app.session.sel.focus.clone();
+    let mut pos = if above { app.session.sel.ordered().0 } else { wordcraft_engine::cmd::helix::selection_end(&app.session) };
     pos.off = if above { 0 } else { app.session.doc.para_at(&pos).map_or(0, |p| p.len()) };
     app.run("caret.set", json!({"pos": pos}))?;
+    begin_insert(app);
+    app.canvas.helix.count = 0;
+    app.session.close_typing();
     app.run("text.newParagraph", json!({}))?;
     if above {
         app.run("caret.set", json!({"pos": pos}))?;

@@ -54,6 +54,12 @@ pub fn cursor(s: &Session) -> Pos {
     if s.sel.anchor < at { caret::left(s, &at) } else { at }
 }
 
+pub fn selection_end(s: &Session) -> Pos {
+    let (start, end) = s.sel.ordered();
+    let end = s.doc.clamp(&end);
+    if start < end { caret::left(s, &end) } else { end }
+}
+
 fn select_to(s: &mut Session, at: Pos, extend: bool) {
     let base = if extend {
         let anchor = s.doc.clamp(&s.sel.anchor);

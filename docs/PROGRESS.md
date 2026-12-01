@@ -15,3 +15,4 @@ Format: one line per completed task, newest last, at most 20 words. Architecture
 - Installer defaults to two build jobs, balancing build speed and memory pressure.
 - Added local Mardok article import with supported input formats, preserved edits, and imported validation context.
 - Merged upstream main into custom, updating craft-libs patches, SplitArea revision, and keyboard tab filters.
+- Fixed Helix o/O and append at paragraph breaks to stay on the current paragraph.
