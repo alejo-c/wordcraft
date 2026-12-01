@@ -829,6 +829,16 @@ fn continue_scrollbar_drag(
     state: &mut PageViewState,
 ) {
     use craft::behavior::Axis;
+    let (pressed, down, press_origin, pos) = ui.input(|i| {
+        let p = &i.pointer;
+        (p.primary_pressed(), p.primary_down(), p.press_origin(), p.interact_pos().or_else(|| p.latest_pos()))
+    });
+    if !pressed && (!down || app.canvas.scrollbar_drag.is_none()) {
+        if !down {
+            app.canvas.scrollbar_drag = None;
+        }
+        return;
+    }
     let env = Env::of(ui);
     let thickness = env.tokens.size.handle.sm;
     let min_thumb = env.tokens.size.handle.md * 2.0;
@@ -847,10 +857,6 @@ fn continue_scrollbar_drag(
     let (h_thumb, h_room, h_travel) = scrollbar_thumb_metrics(h_track, Axis::X, rtl, min_thumb, cw, vw, offset_before.0);
     let (v_thumb, v_room, v_travel) = scrollbar_thumb_metrics(v_track, Axis::Y, rtl, min_thumb, ch, vh, offset_before.1);
 
-    let (pressed, down, press_origin, pos) = ui.input(|i| {
-        let p = &i.pointer;
-        (p.primary_pressed(), p.primary_down(), p.press_origin(), p.interact_pos().or_else(|| p.latest_pos()))
-    });
     if pressed {
         app.canvas.scrollbar_drag = None;
         if let Some(at) = press_origin.or(pos) {
@@ -925,7 +931,6 @@ struct HelixAlignPass<'a> {
     layout: &'a DocLayout,
     out: &'a craft::pages::ui::PageViewOutput,
     rects: &'a [Rect],
-    body_rect: Rect,
     view_area: Rect,
     held: bool,
     ran: bool,
@@ -938,7 +943,7 @@ fn apply_helix_align(app: &mut WordApp, ui: &Ui, pass: HelixAlignPass<'_>, state
     if pass.held || app.canvas.helix_align.is_none() || pass.layout_changed {
         return;
     }
-    if !pass.ran || app.canvas.shown.view != pass.body_rect {
+    if !pass.ran || app.canvas.shown.view != pass.view_area {
         ui.ctx().request_repaint();
         return;
     }
@@ -997,6 +1002,41 @@ fn apply_helix_align(app: &mut WordApp, ui: &Ui, pass: HelixAlignPass<'_>, state
         if !ui.ctx().will_discard() {
             ui.ctx().request_repaint();
         }
+    }
+}
+
+struct HelixOverlayPass<'a> {
+    layout: &'a Arc<DocLayout>,
+    pages: &'a [craft::pages::ui::PlacedPage],
+    rects: &'a [Rect],
+    view_rect: Rect,
+    source_view: u64,
+    dim_body: bool,
+}
+
+fn paint_helix_overlays(app: &mut WordApp, ui: &Ui, pass: HelixOverlayPass<'_>) {
+    if !app.ui.helix_editing {
+        if !app.canvas.line_number_overlays.is_empty() {
+            app.canvas.line_number_overlays.clear();
+        }
+        return;
+    }
+    let focused = app.canvas.focused(ui.ctx()) && ui.input(|i| i.focused);
+    let relative_origin = cursor::relative_line_origin(app, pass.layout, focused);
+    cursor::paint_helix_line_numbers(app, ui, pass.layout, pass.pages, pass.view_rect, pass.dim_body, relative_origin);
+    let accent = Env::of(ui).tokens.color.accent.solid;
+    let accent = Color32::from_rgb(accent.0[0], accent.0[1], accent.0[2]);
+    let clipped_painter = ui.painter().with_clip_rect(pass.view_rect);
+    cursor::paint_helix_cursorline(app, &clipped_painter, pass.layout, pass.rects, 1.0, focused, accent);
+    if crate::keys::helix::block_caret(app)
+        && let Some(c) = pass.layout.caret_on(&wordcraft_engine::cmd::helix::cursor(&app.session), app.session.page_hint)
+        && let (Some(page), Some(rect)) = (pass.layout.pages.get(c.page), pass.rects.get(c.page))
+    {
+        let scale = page_screen_scale(*rect, page, 1.0);
+        let top_left = rect.min + vec2(c.x * scale, c.top * scale);
+        let bar = [top_left, pos2(top_left.x, top_left.y + c.height * scale)];
+        let color = cursor::caret_color_at(app, pass.layout, c.page, c.x, c.top, pass.source_view, pass.dim_body);
+        cursor::paint_caret_bar(&clipped_painter, bar, color, 1.0, Some(c.height * scale));
     }
 }
 
@@ -1157,37 +1197,16 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
         });
     let caret = caret_after.or(caret);
     let rects = laid_rects(&out);
-    let focused = app.canvas.focused(ui.ctx()) && ui.input(|i| i.focused);
-    let relative_origin = cursor::relative_line_origin(app, layout, focused);
-    cursor::paint_helix_line_numbers(app, ui, layout, &out.pages, view_rect, dim_body, relative_origin);
-    let accent = Env::of(ui).tokens.color.accent.solid;
-    let accent = Color32::from_rgb(accent.0[0], accent.0[1], accent.0[2]);
-    let clipped_painter = ui.painter().with_clip_rect(view_rect);
-    cursor::paint_helix_cursorline(app, &clipped_painter, layout, &rects, 1.0, focused, accent);
-    if crate::keys::helix::block_caret(app)
-        && let Some(c) = layout.caret_on(&wordcraft_engine::cmd::helix::cursor(&app.session), app.session.page_hint)
-        && let (Some(page), Some(rect)) = (layout.pages.get(c.page), rects.get(c.page))
-    {
-        let scale = page_screen_scale(*rect, page, 1.0);
-        let top_left = rect.min + vec2(c.x * scale, c.top * scale);
-        let bar = [top_left, pos2(top_left.x, top_left.y + c.height * scale)];
-        let color = cursor::caret_color_on(app, layout, c.page, c.x, c.top);
-        cursor::paint_caret_bar(&clipped_painter, bar, color, 1.0, Some(c.height * scale));
+    paint_helix_overlays(app, ui, HelixOverlayPass { layout, pages: &out.pages, rects: &rects, view_rect, source_view: source.view_key(), dim_body });
+    if app.ui.spotlight {
+        crate::spotlight::show(app, ui, layout, &rects, &out.layout.bands, spotlight_viewport);
     }
-    crate::spotlight::show(app, ui, layout, &rects, &out.layout.bands, spotlight_viewport);
     app.canvas.page_keys = source.into_keys();
     let side = out.spacing.side as f32;
     if side.is_finite() {
         let side = side.max(0.0);
         if app.canvas.page_side.is_none_or(|prev| (prev - side).abs() > 0.01) {
             app.canvas.page_side = Some(side);
-            if app.session.view.mode == wordcraft_layout::ViewMode::Web {
-                app.canvas.web_force_reflow = true;
-                ui.ctx().request_discard("page view side gutter changed");
-                if !ui.ctx().will_discard() {
-                    ui.ctx().request_repaint();
-                }
-            }
         }
     }
     // This pass's own input changed the document under the pages it drew: run the pass again, so the frame that
@@ -1199,7 +1218,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
     // The caret's page was not placed this pass: the whole layout says where it lies on screen, so the follow moves the
     // view by the same margin rule as for a placed page, from whichever side the caret is on.
     if let Some((page, page_h, c)) = unplaced
-        && let Some(rect) = laid_rects(&out).get(page).copied()
+        && let Some(rect) = rects.get(page).copied()
     {
         let s = rect.height() / page_h;
         let top_left = rect.min + vec2(c.x * s, c.top * s);
@@ -1208,12 +1227,13 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
             (overshoot((r.min.x, r.max.x), (body_rect.min.x, body_rect.max.x)), overshoot((r.min.y, r.max.y), (body_rect.min.y, body_rect.max.y)));
         fix.go_to = None;
     }
+    let view_area = body_view.map_or(body_rect, |v| v.rect);
     // A jump to a page that was not placed at all (`go_to`) puts the caret's line at the view's top edge: the follow
     // stays on for the next pass, where the page is placed, so the caret ends with the same margin as any other follow.
     // While the body's rect is still settling (the chrome around the page is measured over the first passes) the follow
     // waits, and moves the view once against the rect the page keeps: a move made against a passing rect would leave the
     // caret where that rect put it.
-    if ran && app.canvas.shown.view != body_rect {
+    if ran && app.canvas.shown.view != view_area {
         fix = ScrollFix::default();
         ui.ctx().request_repaint();
     } else if ran && fix.go_to.is_none() {
@@ -1232,8 +1252,9 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
         state.go_to = Some(GoTo::Top { page: go.0, fraction: go.1 });
         ui.ctx().request_repaint();
     }
-    let view_area = body_view.map_or(body_rect, |v| v.rect);
-    apply_helix_align(app, ui, HelixAlignPass { layout, out: &out, rects: &rects, body_rect, view_area, held, ran, layout_changed }, &mut state);
+    if app.canvas.helix_align.is_some() {
+        apply_helix_align(app, ui, HelixAlignPass { layout, out: &out, rects: &rects, view_area, held, ran, layout_changed }, &mut state);
+    }
     // Dragging a selection past the view's edge scrolls on.
     if let Some(step) = tool_response.as_ref().and_then(|r| r.scroll)
         && let Some(view) = body_view
@@ -1270,15 +1291,12 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
     });
     // The layout's y at the top edge of the area the pages show in (inside the rulers), from where a placed page lands:
     // the view's offset is not that edge, and a page whose last points lie above it is out of view.
-    let view_area = body_view.map_or(body_rect, |v| v.rect);
     let top =
         out.pages.first().and_then(|p| Some(out.layout.rects.get(p.page)?.y0 - f64::from(p.rect.min.y - view_area.min.y))).unwrap_or(state.offset.1);
     app.canvas.viewed_page = Some(viewed_page(caret_span, top, &out.layout, f64::from(view_area.height())));
     // A window's page has the keyboard from its first pass (production's `want_focus` started on), so typing lands
     // without a click; a modal dialog keeps the keyboard until it closes.
-    let view_rect = body_view.map_or(body_rect, |v| v.rect);
-    app.canvas.shown =
-        ShownPages { rect: full, pages: out.pages.clone(), laid: laid_rects(&out), view: view_rect, canvas: Some(out.canvas.response.id) };
+    app.canvas.shown = ShownPages { rect: full, pages: out.pages.clone(), laid: rects, view: view_area, canvas: Some(out.canvas.response.id) };
     if app.canvas.focus_pending && !app.modal_open() {
         let ctx = ui.ctx().clone();
         app.canvas.focus_page(&ctx);

@@ -79,6 +79,10 @@ impl WordPages {
         page_shows(&mut self.keys.borrow_mut(), &self.layout, page, self.view)
     }
 
+    pub(super) fn view_key(&self) -> u64 {
+        self.view
+    }
+
     /// Render options for `page`, with any dragged-off object hidden.
     pub(super) fn render_options(&self, page: usize) -> wordcraft_render::RenderOptions {
         let mut options = self.options.clone();

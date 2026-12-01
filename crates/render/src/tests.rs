@@ -2296,3 +2296,16 @@ fn render_tile_matches_render_page_across_boundary() {
         "bottom tile matches full page across seam within 1-LSB float rounding"
     );
 }
+
+#[test]
+fn page_layers_in_band_culls_offscreen_items_on_tall_web_page() {
+    let text = (0..180).map(|i| format!("Paragraph {i}: tall web page band culling check.")).collect::<Vec<_>>().join("\n");
+    let d = Document::from_text(&text);
+    let opts = LayoutOptions { view: wordcraft_layout::ViewMode::Web, web_width: 600.0, ..Default::default() };
+    let l = layout(&d, &mut LayoutCache::new(), &opts);
+    let page = &l.pages[0];
+    assert!(page.h > 2000.0, "expected a tall web layout page, got {}", page.h);
+    let full_count = wordcraft_layout::display::page_layers(&d, page, &DisplayOptions::default())[1].1.len();
+    let band_count = wordcraft_layout::display::page_layers_in_band(&d, page, &DisplayOptions::default(), Some((0.0, 400.0)))[1].1.len();
+    assert!(band_count > 0 && band_count < full_count / 3, "band={band_count} should be much smaller than full={full_count}");
+}

@@ -16,3 +16,4 @@ Format: one line per completed task, newest last, at most 20 words. Architecture
 - Added local Mardok article import with supported input formats, preserved edits, and imported validation context.
 - Merged upstream main into custom, updating craft-libs patches, SplitArea revision, and keyboard tab filters.
 - Fixed Helix o/O and append at paragraph breaks to stay on the current paragraph.
+- Added vertical band culling for tile/background rendering and gated idle Helix/Spotlight canvas work.

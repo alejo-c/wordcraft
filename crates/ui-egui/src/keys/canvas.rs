@@ -120,7 +120,9 @@ pub fn page_input(app: &mut WordApp, inputs: &[EditorInput], pass: &ToolPass, ct
             continue;
         }
         handle_input(app, ctx, pass, e, &mut batch);
-        crate::keys::helix::after_event(app);
+        if app.ui.helix_editing {
+            crate::keys::helix::after_event(app);
+        }
     }
     // A request refused during this pass leaves the platform's surrounding snapshot stale: the page asks the
     // framework for the interrupt itself, in the pass of the commit's receipt, so the commit keeps its input-method

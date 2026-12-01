@@ -33,9 +33,11 @@ pub fn page_display(doc: &Document, page: &Page, opts: &DisplayOptions) -> Vec<D
     let mut out = Vec::new();
     let (ha, ba) = dimming(opts);
     let authors = Authors::new(doc);
-    stories_display(doc, &[&page.header[..], &page.footer[..]], None, opts, &authors, ha, &mut out);
-    stories_display(doc, &[&page.items[..]], None, opts, &authors, ba, &mut out);
-    body_change_bars(doc, page, &page.items, opts, ba, &mut out);
+    let hf_pass = StoryPass { doc, shared: None, opts, authors: &authors, alpha: ha, band_y: None };
+    stories_display(&hf_pass, &[&page.header[..], &page.footer[..]], &mut out);
+    let body_pass = StoryPass { alpha: ba, ..hf_pass };
+    stories_display(&body_pass, &[&page.items[..]], &mut out);
+    body_change_bars(doc, page, &page.items, opts, ba, None, &mut out);
     out
 }
 
@@ -57,7 +59,7 @@ impl<'a> ItemDisplay<'a> {
         let cells: Vec<Placed> =
             page.header.iter().chain(&page.footer).chain(&page.items).filter(|c| matches!(c, Placed::Cell { clip: true, .. })).cloned().collect();
         let turned = [&page.items, &page.header, &page.footer].into_iter().flat_map(|items| text_frames(items)).collect();
-        ItemDisplay { doc, page, authors: Authors::new(doc), clips: clipped_cells(&cells), turned }
+        ItemDisplay { doc, page, authors: Authors::new(doc), clips: clipped_cells(&cells, None), turned }
     }
 
     /// The draw items of `it` alone, as [`page_display`] gives them for a page holding just it
@@ -66,14 +68,15 @@ impl<'a> ItemDisplay<'a> {
         let mut out = Vec::new();
         let items = std::slice::from_ref(it);
         let (_, ba) = dimming(opts);
-        stories_display(self.doc, &[items], Some(&self.clips), opts, &self.authors, ba, &mut out);
+        let pass = StoryPass { doc: self.doc, shared: Some(&self.clips), opts, authors: &self.authors, alpha: ba, band_y: None };
+        stories_display(&pass, &[items], &mut out);
         // A line of a turned text box turns with it (as `stories_display` turns them on a page).
         if let Some((_, rect, spin)) = turned_frame(&self.turned, it).and_then(|k| self.turned.get(k)) {
             let mut turned = Vec::new();
             spun(*spin, *rect, std::mem::take(&mut out), &mut turned);
             out = turned;
         }
-        body_change_bars(self.doc, self.page, items, opts, ba, &mut out);
+        body_change_bars(self.doc, self.page, items, opts, ba, None, &mut out);
         out
     }
 }
@@ -82,12 +85,17 @@ impl<'a> ItemDisplay<'a> {
 /// strength with the opacity to draw it at. A dimmed layer is faded as one picture, as Word dims
 /// it: where its lines or fills overlap (a table's borders meeting) they don't darken each other.
 pub fn page_layers(doc: &Document, page: &Page, opts: &DisplayOptions) -> [(f32, Vec<Draw>); 2] {
+    page_layers_in_band(doc, page, opts, None)
+}
+
+pub fn page_layers_in_band(doc: &Document, page: &Page, opts: &DisplayOptions, band_y: Option<(f32, f32)>) -> [(f32, Vec<Draw>); 2] {
     let (ha, ba) = dimming(opts);
     let (mut hf, mut body) = (Vec::new(), Vec::new());
     let authors = Authors::new(doc);
-    stories_display(doc, &[&page.header[..], &page.footer[..]], None, opts, &authors, 1.0, &mut hf);
-    stories_display(doc, &[&page.items[..]], None, opts, &authors, 1.0, &mut body);
-    body_change_bars(doc, page, &page.items, opts, 1.0, &mut body);
+    let pass = StoryPass { doc, shared: None, opts, authors: &authors, alpha: 1.0, band_y };
+    stories_display(&pass, &[&page.header[..], &page.footer[..]], &mut hf);
+    stories_display(&pass, &[&page.items[..]], &mut body);
+    body_change_bars(doc, page, &page.items, opts, 1.0, band_y, &mut body);
     [(ha, hf), (ba, body)]
 }
 
@@ -127,7 +135,8 @@ pub fn line_number_draws(
     let (_, ba) = dimming(&draw_opts);
     let authors = Authors::new(doc);
     let mut out = Vec::new();
-    stories_display(doc, &[&items[..]], None, &draw_opts, &authors, ba, &mut out);
+    let pass = StoryPass { doc, shared: None, opts: &draw_opts, authors: &authors, alpha: ba, band_y: None };
+    stories_display(&pass, &[&items[..]], &mut out);
     (Some(area), out)
 }
 
@@ -137,23 +146,44 @@ fn dimming(opts: &DisplayOptions) -> (f32, f32) {
     (a(opts.dim_header), a(opts.dim_body))
 }
 
-fn body_change_bars(doc: &Document, page: &Page, items: &[Placed], opts: &DisplayOptions, alpha: f32, out: &mut Vec<Draw>) {
+fn body_change_bars(
+    doc: &Document,
+    page: &Page,
+    items: &[Placed],
+    opts: &DisplayOptions,
+    alpha: f32,
+    band_y: Option<(f32, f32)>,
+    out: &mut Vec<Draw>,
+) {
     if opts.markup && (opts.revisions.insertions_deletions || opts.revisions.formatting) && opts.revisions.changed_lines != ChangeBar::None {
-        change_bars(doc, page, items, &opts.revisions, alpha, out);
+        change_bars(doc, page, items, &opts.revisions, alpha, band_y, out);
     }
+}
+
+struct StoryPass<'a, 'doc> {
+    doc: &'doc Document,
+    shared: Option<&'a Clips>,
+    opts: &'a DisplayOptions,
+    authors: &'a Authors<'doc>,
+    alpha: f32,
+    band_y: Option<(f32, f32)>,
+}
+
+fn rect_in_band(rect: Rect, band_y: (f32, f32), rotated: bool) -> bool {
+    let (top, bottom) = if rotated {
+        let cy = rect.y + rect.h * 0.5;
+        let half = rect.w.hypot(rect.h) * 0.5;
+        (cy - half, cy + half)
+    } else {
+        (rect.y, rect.bottom())
+    };
+    bottom >= band_y.0 && top <= band_y.1
 }
 
 /// Draw items for the placed items of `stories`, faded by `a`.
 /// `shared` gives the page's clipped cells when the caller worked them out already.
-fn stories_display(
-    doc: &Document,
-    stories: &[&[Placed]],
-    shared: Option<&Clips>,
-    opts: &DisplayOptions,
-    authors: &Authors,
-    a: f32,
-    out: &mut Vec<Draw>,
-) {
+fn stories_display(pass: &StoryPass<'_, '_>, stories: &[&[Placed]], out: &mut Vec<Draw>) {
+    let StoryPass { doc, shared, opts, authors, alpha: a, band_y } = *pass;
     let hidden = opts.hide_object.as_ref().map(|p| Hidden::new(doc, p));
     for items in stories {
         let warps = warped_boxes(doc, items);
@@ -163,12 +193,21 @@ fn stories_display(
         let clips = match shared {
             Some(c) => c,
             None => {
-                own = clipped_cells(items);
+                own = clipped_cells(items, band_y);
                 &own
             }
         };
         let mut done: Vec<u32> = Vec::new();
+        let plain_parts = warps.is_empty() && frames.is_empty();
         for it in items.iter() {
+            if let Some((y0, y1)) = band_y
+                && (plain_parts || !matches!(it, Placed::Lines { story: StoryRef::Part(_), .. }))
+            {
+                let (top, bottom) = it.vertical_span();
+                if bottom < y0 || top > y1 {
+                    continue;
+                }
+            }
             // The object being dragged is drawn by its preview instead: leave it out here.
             if hidden.as_ref().is_some_and(|h| h.hides(it)) {
                 continue;
@@ -199,6 +238,9 @@ fn stories_display(
                     }
                     done.push(*id);
                     if let Some((_, rect, warp)) = warps.iter().find(|(w, ..)| w == id) {
+                        if band_y.is_some_and(|band| !rect_in_band(*rect, band, false)) {
+                            continue;
+                        }
                         let lines: Vec<&Placed> =
                             items.iter().filter(|i| matches!(i, Placed::Lines { story: StoryRef::Part(s), .. } if s == id)).collect();
                         warped_text(WarpedText { doc, lines: &lines, rect: *rect, warp, opts, authors, alpha: a }, out);
@@ -214,6 +256,9 @@ fn stories_display(
                         }
                         spun_frames.push(k);
                         if let Some((_, rect, spin)) = frames.get(k) {
+                            if band_y.is_some_and(|band| !rect_in_band(*rect, band, true)) {
+                                continue;
+                            }
                             let mut inner = Vec::new();
                             for line in items.iter().filter(|i| turned_frame(&frames, i) == Some(k)) {
                                 if let Placed::Lines { story, path, .. } = line
@@ -229,7 +274,15 @@ fn stories_display(
                             super::objects::spun(*spin, *rect, inner, out);
                         }
                     }
-                    None => item(doc, it, opts, authors, a, out),
+                    None => {
+                        if let Some((y0, y1)) = band_y {
+                            let (top, bottom) = it.vertical_span();
+                            if bottom < y0 || top > y1 {
+                                continue;
+                            }
+                        }
+                        item(doc, it, opts, authors, a, out);
+                    }
                 },
             }
         }
@@ -289,10 +342,15 @@ pub fn object_display(doc: &Document, page: &Page, o: &InlineObject, rect: Rect,
 /// order they come in (the first of two that hold a line clips it).
 type Clips = HashMap<StoryRef, HashMap<Vec<u32>, (usize, Rect)>>;
 
-fn clipped_cells(items: &[Placed]) -> Clips {
+fn clipped_cells(items: &[Placed], band_y: Option<(f32, f32)>) -> Clips {
     let mut clips = Clips::new();
     let cells = items.iter().filter_map(|it| match it {
         Placed::Cell { rect, table, row, cell, story, clip: true, .. } => {
+            if let Some((y0, y1)) = band_y
+                && (rect.bottom() < y0 || rect.y > y1)
+            {
+                return None;
+            }
             let mut prefix = table.0.clone();
             prefix.extend([u32::try_from(*row).ok()?, u32::try_from(*cell).ok()?]);
             Some((*story, prefix, *rect))
@@ -412,7 +470,7 @@ pub const CHANGE_BAR: Rgb = Rgb(0x50, 0x50, 0x50);
 
 /// Bars in the margin beside body lines with tracked insertions or deletions, or (when shown)
 /// tracked formatting changes of their text, paragraph or paragraph mark.
-fn change_bars(doc: &Document, page: &Page, items: &[Placed], m: &MarkupOptions, alpha: f32, out: &mut Vec<Draw>) {
+fn change_bars(doc: &Document, page: &Page, items: &[Placed], m: &MarkupOptions, alpha: f32, band_y: Option<(f32, f32)>, out: &mut Vec<Draw>) {
     // Outside: the left margin, or the outer one of a right-hand page with mirrored margins.
     let right = match m.changed_lines {
         ChangeBar::Right => true,
@@ -422,6 +480,12 @@ fn change_bars(doc: &Document, page: &Page, items: &[Placed], m: &MarkupOptions,
     let bx = if right { page.body.right() + 9.0 } else { page.body.x - 9.0 };
     let color = m.changed_lines_color.unwrap_or(CHANGE_BAR);
     for it in items {
+        if let Some((y0, y1)) = band_y {
+            let (top, bottom) = it.vertical_span();
+            if bottom < y0 || top > y1 {
+                continue;
+            }
+        }
         let Placed::Lines { story, path, para: pl, l0, l1, y, turn, .. } = it else { continue };
         if turn.is_turned() {
             continue;
@@ -601,7 +665,7 @@ mod tests_clips {
         page.footer.push(cell(StoryRef::Part(7), vec![0], 0, 0, true, 4.0));
         // The page's cells in header, footer, items order, as the PDF export and layout see them.
         let all: Vec<Placed> = page.header.iter().chain(&page.footer).chain(&page.items).cloned().collect();
-        let clips = clipped_cells(&all);
+        let clips = clipped_cells(&all, None);
         assert_eq!(found(&clips, StoryRef::Body, &[2, 1, 0, 0]), Some(2.0));
         assert_eq!(found(&clips, StoryRef::Body, &[2, 1, 0, 3, 0, 0, 1]), Some(2.0), "the first cell in page order wins, as in layout");
         assert_eq!(found(&clips, StoryRef::Body, &[0, 0, 1, 0]), None, "that cell isn't clipped");
@@ -615,7 +679,7 @@ mod tests_clips {
     fn looking_up_many_clipped_cells_takes_linear_time() {
         let make = |n: usize| (0..n).map(|r| cell(StoryRef::Body, vec![0], r, 0, true, r as f32)).collect::<Vec<_>>();
         crate::tests::linear::assert_linear_steps("clip lookups", 1000, make, |cells| {
-            let clips = clipped_cells(cells);
+            let clips = clipped_cells(cells, None);
             let hits = (0..cells.len() as u32).filter(|r| cell_clip(&clips, StoryRef::Body, &[0, *r, 0, 0]).is_some()).count();
             assert_eq!(hits, cells.len());
         });

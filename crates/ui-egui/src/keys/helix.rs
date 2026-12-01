@@ -595,6 +595,9 @@ pub(super) fn filter_events(app: &mut WordApp, events: &[Event]) -> Vec<Event> {
 /// Filters `events` for `viewport` before the framework's input hook turns them into routed editor
 /// intents, IME queues or app shortcuts.
 pub(crate) fn filter_raw_events(app: &mut WordApp, ctx: &egui::Context, viewport: egui::ViewportId, events: &mut Vec<Event>) {
+    if !app.ui.helix_editing {
+        return;
+    }
     let previous = app.windows.shown();
     let switched =
         app.windows.native() && viewport == egui::ViewportId::ROOT && previous != app.windows.root_key() && app.enter_window(app.windows.root_key());
@@ -613,6 +616,10 @@ pub(crate) fn filter_raw_events(app: &mut WordApp, ctx: &egui::Context, viewport
 
 /// Fallback pass-start filter for viewports or harnesses that bypassed [`filter_raw_events`].
 pub(crate) fn raw_events(app: &mut WordApp, ctx: &egui::Context) {
+    if !app.ui.helix_editing {
+        app.canvas.helix.raw_filtered = false;
+        return;
+    }
     if std::mem::take(&mut app.canvas.helix.raw_filtered) || !accepts_input(app, ctx) {
         return;
     }

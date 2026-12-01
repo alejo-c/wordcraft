@@ -31,12 +31,22 @@ pub(crate) struct StyleBlock {
     bottom: f32,
 }
 
+#[cfg(test)]
 pub(crate) fn blocks(document: &Document, page: &Page) -> Vec<StyleBlock> {
+    blocks_in_band(document, page, None)
+}
+
+fn blocks_in_band(document: &Document, page: &Page, band_y: Option<(f32, f32)>) -> Vec<StyleBlock> {
     let mut spans: BTreeMap<(StoryRef, Path), (f32, f32)> = BTreeMap::new();
     for item in &page.items {
         if let Placed::Lines { story, path, .. } = item {
             let (top, bottom) = item.vertical_span();
             if !top.is_finite() || !bottom.is_finite() || bottom <= top {
+                continue;
+            }
+            if let Some((y0, y1)) = band_y
+                && (bottom < y0 || top > y1)
+            {
                 continue;
             }
             spans
@@ -77,7 +87,12 @@ fn block_rect(page: &Page, rect: Rect, block: &StyleBlock, left: bool) -> Option
 }
 
 fn paint_page(document: &Document, page: &Page, ui: &Ui, page_rect: Rect, clip: Rect, left: bool) {
-    for (index, block) in blocks(document, page).iter().enumerate() {
+    let scale = page_rect.width() / page.w;
+    if !scale.is_finite() || scale <= 0.0 {
+        return;
+    }
+    let band_y = (((clip.min.y - page_rect.min.y) / scale) - 64.0, ((clip.max.y - page_rect.min.y) / scale) + 64.0);
+    for (index, block) in blocks_in_band(document, page, Some(band_y)).iter().enumerate() {
         let Some(rect) = block_rect(page, page_rect, block, left) else { continue };
         let visible = rect.intersect(clip);
         if !visible.is_positive() {
