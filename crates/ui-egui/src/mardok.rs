@@ -126,12 +126,13 @@ pub(crate) fn show(app: &mut WordApp, ui: &mut egui::Ui, mut document: impl FnMu
         return;
     }
     let key = ui.scope_id().with("mardok-layout");
-    let mut layout = ui.ctx().data_mut(|data| data.get_temp::<Layout<bool>>(key)).unwrap_or_else(|| {
-        Layout::new(Some(Node::split(Axis::Y, SplitSize::Ratio(2.0 / 3.0), Node::tabs(vec![false], 0), Node::tabs(vec![true], 0))), Vec::new())
+    let (mut layout, mut revision) = ui.ctx().data_mut(|data| data.get_temp::<(Layout<bool>, u128)>(key)).unwrap_or_else(|| {
+        (Layout::new(Some(Node::split(Axis::Y, SplitSize::Ratio(2.0 / 3.0), Node::tabs(vec![false], 0), Node::tabs(vec![true], 0))), Vec::new()), 0)
     });
+    let before = layout.clone();
     let limits = |_: &bool| SizeLimits::default();
     let stripless = |_: &bool| true;
-    SplitArea::new(tl!("Document and Mardok"), Bind::bound(&mut layout), FrameRules::new(&limits).stripless(&stripless))
+    SplitArea::new(tl!("Document and Mardok"), Bind::bound(&mut layout), FrameRules::new(&limits).stripless(&stripless), revision)
         .id_salt("mardok-split")
         .divider_label(tl!("Resize Mardok Panel"))
         .show(ui, |ui, cx| {
@@ -145,7 +146,10 @@ pub(crate) fn show(app: &mut WordApp, ui: &mut egui::Ui, mut document: impl FnMu
                 });
             }
         });
-    ui.ctx().data_mut(|data| data.insert_temp(key, layout));
+    if layout != before {
+        revision = revision.wrapping_add(1);
+    }
+    ui.ctx().data_mut(|data| data.insert_temp(key, (layout, revision)));
 }
 
 fn results(app: &mut WordApp, ui: &mut egui::Ui) {
