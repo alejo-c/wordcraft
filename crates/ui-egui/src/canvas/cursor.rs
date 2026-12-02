@@ -5,10 +5,12 @@ use super::{Color32, DocLayout, Hash, Hasher, Pos, Pos2, WordApp};
 /// Cached transparent raster of visible line numbers for one placed page while Helix relative line
 /// numbers are managed as a screen overlay.
 pub(crate) struct LineNumberOverlay {
-    key: (usize, usize, Option<u32>, u64, u32, u32, u32, u32),
+    key: (usize, Option<u32>, u64, u32, u32),
+    layout: std::sync::Arc<DocLayout>,
+    visible_y: (f32, f32),
     area: wordcraft_geom::Rect,
     rendered_size: (f32, f32),
-    texture: egui::TextureHandle,
+    pub(super) texture: egui::TextureHandle,
 }
 
 /// Paints visible line numbers over each placed page when Helix manages line numbers as a screen
@@ -53,20 +55,12 @@ pub(super) fn paint_helix_line_numbers(
         }
         let y0 = ((band.min.y - placed.rect.min.y) / scale).max(0.0);
         let y1 = ((band.max.y - placed.rect.min.y) / scale).min(page.h);
-        // Quantize outward to 64 pt bands so tiny scrolls reuse the cached overlay texture.
-        let qy0 = ((y0 / 64.0).floor() * 64.0).max(0.0);
-        let qy1 = ((y1 / 64.0).ceil() * 64.0).min(page.h);
-        let key = (
-            std::sync::Arc::as_ptr(layout) as usize,
-            placed.page,
-            relative_origin,
-            vkey,
-            scale.to_bits(),
-            ppp.to_bits(),
-            qy0.to_bits(),
-            qy1.to_bits(),
-        );
-        let entry = if let Some(pos) = prior.iter().position(|e| e.key == key) {
+        let qy0 = ((y0 / 512.0).floor() * 512.0 - 512.0).max(0.0);
+        let qy1 = ((y1 / 512.0).ceil() * 512.0 + 512.0).min(page.h);
+        let key = (placed.page, relative_origin, vkey, scale.to_bits(), ppp.to_bits());
+        let entry = if let Some(pos) =
+            prior.iter().position(|e| e.key == key && std::sync::Arc::ptr_eq(&e.layout, layout) && e.visible_y.0 <= y0 && e.visible_y.1 >= y1)
+        {
             Some(prior.swap_remove(pos))
         } else {
             let (area, draws) = wordcraft_layout::display::line_number_draws(doc, page, relative_origin, (qy0, qy1), &opts.display);
@@ -77,7 +71,14 @@ pub(super) fn paint_helix_line_numbers(
                 let img = wordcraft_render::render_items(doc, &draws, area, raster_scale, &opts);
                 let color_image = egui::ColorImage::from_rgba_premultiplied([img.width as usize, img.height as usize], &img.pixels);
                 let texture = ui.ctx().load_texture(format!("helix_ln_{}", placed.page), color_image, egui::TextureOptions::LINEAR);
-                LineNumberOverlay { key, area, rendered_size: (pw as f32 / raster_scale, ph as f32 / raster_scale), texture }
+                LineNumberOverlay {
+                    key,
+                    layout: layout.clone(),
+                    visible_y: (qy0, qy1),
+                    area,
+                    rendered_size: (pw as f32 / raster_scale, ph as f32 / raster_scale),
+                    texture,
+                }
             })
         };
         if let Some(entry) = entry {

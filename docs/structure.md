@@ -173,7 +173,8 @@
 │   ├── map
 │   │   ├── caret.md
 │   │   ├── find-replace.md
-│   │   └── index.md
+│   │   ├── index.md
+│   │   └── scrolling.md
 │   ├── mardok.md
 │   ├── mcp.md
 │   ├── nightly-release-preparation.md

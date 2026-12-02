@@ -1,5 +1,7 @@
 # UI parity with Microsoft Word
 
+Status: 2026-12-02. Web Layout schedules crisp tiles in background jobs and reuses custom overlays. Native responsiveness requires acceptance testing.
+
 Status: 2026-11-30. The local Mardok tab imports DOCX, ODT, JSON, IDML and DesignCraft articles. Desktop acceptance remains pending.
 
 Status: 2026-11-23. Helix smooth-scroll plugin bindings use native page movements; other plugin commands remain unsupported. Interactive acceptance remains pending.
@@ -51,6 +53,8 @@ Spotlight status, 2026-11-17: WordCraft paragraph-style badges outside the page 
 - The unrestricted full quality gate passed formatting and Clippy, then stopped at the documented 26 engine failures in layout, proofing and ODT.
 
 ## Helix revision history
+
+- 2026-12-02: Preserve native wheel multipliers with custom features; reuse relative-number coverage across small scrolls.
 
 - 2026-11-23: Smooth-scroll plugin bindings map to native page movements; other plugin commands remain unsupported.
 - 2026-11-21: Web Layout uses a fixed compact gutter for absolute and relative line numbers, independent of print margins.

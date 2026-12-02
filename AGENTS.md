@@ -88,7 +88,7 @@ Build commands must not set CARGO_BUILD_JOBS.
 If verification reports E0514 or missing sysroot archives after a Rust update, restart Cargo before deleting caches.
 Spotlight documentation: docs/spotlight.md; symbol map: docs/map/index.md; workspace directories: docs/structure.md.
 Spotlight belongs in the native canvas and Styles pane. Use the shown preview document and page bands; never modify document formatting for badges.
-Full CI is memory and process heavy. If it fails on tests unrelated to the change, record the failures and finish targeted checks without rerunning full CI.
+Full CI is memory, process and disk heavy; accumulated incremental caches can exhaust the volume. Check free space before running it. If it fails on tests unrelated to the change, record the failures and finish targeted checks without rerunning full CI.
 
 Before every commit: `cargo xtask ci` (fmt, clippy -D warnings, tests, assets, layers, wasm). Commit after every arc of work that builds, with a task id in the message (`M2.1: line spacing dialog`).
 Redirect verbose verification output to a text file, then search for failed after the command finishes.
@@ -147,3 +147,7 @@ Before implementing file formats, codecs, protocols or reusable UI components, c
 ## Dialog automation
 - FormHost field updates deserialize the form, resetting skipped fields. Refresh transient parent-dialog context in WordForm::prepare.
 - FindReplaceDialog host checks appear only while Search Options is expanded; preserve that path in UI tests.
+
+## Canvas performance and verification
+- Preserve main's wheel multipliers; schedule native Web Layout tile rasters through host jobs. See docs/map/scrolling.md.
+- The settled accessibility tree currently exposes the document as Canvas named Document, with TextRun descendants. Use WindowHost::access_tree_view for canvas assertions.

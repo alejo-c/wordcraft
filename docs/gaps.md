@@ -1,5 +1,7 @@
 # Where WordCraft falls short of Word
 
+Status: 2026-12-02. Web Layout raster jobs and custom overlay caches address local scrolling stalls. Native performance acceptance remains pending.
+
 Status: 2026-11-30. Local Mardok import covers every implemented parser input; ranked Word gaps remain unchanged. Desktop acceptance remains pending.
 
 Status: 2026-11-21. Web Layout line numbers use a fixed compact gutter. Interactive acceptance remains pending.
@@ -207,6 +209,8 @@ Table rows and cells inside `mc:AlternateContent` use the same selected-branch p
 Page Setup's margin, paper-size and document-grid number boxes scroll long text inside the field instead of enlarging the dialog (#5650). Readiness estimates unchanged. Accepted long margin values also stay inside the field after focus leaves; their accepted range, units and parsing are unchanged.
 
 ## Revision history
+
+- 2026-12-02: Defer Web Layout tiles and reuse Helix/Spotlight overlays; ranked Word gaps remain unchanged.
 
 - 2026-11-30: Mardok imports DOCX, ODT, JSON, IDML and DesignCraft; SciELO Markup input remains unsupported by the linked parser.
 - 2026-11-21: Web Layout uses a compact line-number gutter independent of print margins; ranked Word gaps remain unchanged.

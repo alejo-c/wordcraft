@@ -1,5 +1,7 @@
 # WordCraft roadmap: milestones and what's next
 
+Status: 2026-12-02. Web Layout uses deferred raster jobs and cached custom overlays. Native responsiveness remains for operator verification.
+
 Status: 2026-11-21. Web Layout line numbers use a fixed compact gutter. Native and browser acceptance remain pending.
 
 > **Validation status:** 2026-11-12 · minor · #5875 round 18: package entry and availability lookups carry explicit absence/unknown states; the observation gate resolves bounded helper/accessor aliases and pins completeness predicates and reader derives. Qualified standard macros and four inert attributes are supported; named-field bindings and trait bodies remain closed grammar. Synthetic controls only; independent endpoint review remains required and readiness estimates are unchanged.
@@ -89,6 +91,8 @@ Charts and SmartArt editing, the Draw tab, `.doc` writing, PDF Reflow, the remai
 languages, screen-reader access, ecosystem decisions (VBA, add-ins, cloud), an in-app assistant.
 
 ## Revision history
+
+- 2026-12-02: Restore deferred Web Layout rendering while retaining Helix, relative line numbers, and Spotlight; native acceptance pending.
 
 - 2026-11-21: Added a fixed compact Web Layout line-number gutter; verify gutter placement in the browser.
 - 2026-11-17: Added native Helix user-configuration acceptance checks; Word readiness estimates unchanged.

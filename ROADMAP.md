@@ -1,5 +1,7 @@
 # WordCraft roadmap
 
+Status: 2026-12-02. Web Layout uses deferred raster jobs and cached custom overlays. Native responsiveness requires operator verification.
+
 Status: 2026-11-30. Local Mardok article import accepts every implemented parser input. Desktop acceptance remains pending; Word-parity estimates are unchanged.
 
 - Status update: 2026-11-19. Web Layout displays enabled line numbers; readiness estimates unchanged.
@@ -996,6 +998,8 @@ MATH glyphs that reference the same construction now share its immutable variant
 - 2026-10-15: Find opens Navigation on Results; editing the query restores Results after manual Headings/Pages navigation. Typed and selected-text searches retain document contents (#2096).
 
 ## Revision history
+
+- 2026-12-02: Web Layout schedules raster jobs and reuses Helix/Spotlight overlay coverage; native performance acceptance pending.
 
 - 2026-11-23: Helix smooth-scroll plugin bindings use native page motions; other plugin commands remain unsupported.
 - 2026-11-21: Web Layout line numbers use a fixed compact gutter independent of print margins and numbering distance.

@@ -1,6 +1,6 @@
 # Paragraph style spotlight
 
-Status: 2026-11-17, badges sit outside the page in a dedicated canvas gutter. Desktop interaction still needs manual verification.
+Status: 2026-12-02. Visible style spans reuse cached layout and vertical coverage during scrolling. Desktop interaction still needs manual verification.
 
 ## Usage
 
@@ -20,6 +20,7 @@ Status: 2026-11-17, badges sit outside the page in a dedicated canvas gutter. De
 - Colors depend on style identity rather than translated style names or theme. Both renderers call the same function.
 - Reserve a screen-space gutter on the side where badges sit: in Web Layout only that side is inset from the canvas edge; in Print Layout right-side badges sit between the page and the comment balloon column. Clip badges to the canvas viewport and the visible vertical page band.
 - Spotlight is a screen overlay, outside the page raster cache and document model.
+- Visible paragraph spans are cached with padded vertical coverage per shown layout. Selection and small scroll changes reuse that coverage.
 
 ## Verification
 
@@ -111,6 +112,8 @@ Initial integration checks, 2026-11-13
   Used by: cargo test -p wordcraft-ui-egui spotlight.
 
 ## Revision history
+
+- 2026-12-02: Cache style spans by shown layout and visible range to avoid rescanning Web Layout on each frame.
 
 - 2026-11-17: Moved the paragraph labels into the canvas gutter and reserved space for them in page rows.
 - 2026-11-28: Reserve Web Layout spotlight space only on the side where blocks sit, place right-side blocks between the document canvas and comment balloons, and omit the default paragraph style (`Normal`).

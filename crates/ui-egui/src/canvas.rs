@@ -263,8 +263,7 @@ pub struct CanvasState {
     /// Cached screen overlays for Helix relative line numbers, kept outside page rasters so
     /// cursor movement never invalidates cached page/detail tiles.
     pub(crate) line_number_overlays: Vec<cursor::LineNumberOverlay>,
-    /// Crisp 1:1 device-pixel tile cache for Web Layout, so scrolling never falls back to a
-    /// downscaled whole-page texture while `PageView` holds its detail texture.
+    pub(crate) spotlight_cache: crate::spotlight::Cache,
     pub(crate) web_tiles: web_tiles::WebTileCache,
     /// The last previewed table's layout, the copy of the document it was laid out from and the
     /// copy's selection, with what it was laid out for (command, params, document id, revision,
@@ -481,6 +480,7 @@ impl Default for CanvasState {
             preview_scroll: None,
             scrollbar_drag: None,
             line_number_overlays: Vec::new(),
+            spotlight_cache: crate::spotlight::Cache::default(),
             web_tiles: web_tiles::WebTileCache::default(),
             table_preview_layout: None,
         }
@@ -1097,7 +1097,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
     if let Some(gutter_rect) = web_gutter_rect {
         ui.painter().with_clip_rect(full).rect_filled(gutter_rect, 0.0, paper_fill);
     }
-    let source = source::WordPages::new(app, layout, dim_body, hidden).skip_render(is_web);
+    let source = source::WordPages::new(app, layout, dim_body, hidden).skip_detail(is_web);
     // The describer owns its snapshot, as the source does, so the page view can hold it while the body edits the app.
     let described = preview_sel(app).unwrap_or(app.session.sel_ends()).clone();
     let describer = crate::a11y::DocumentDescriber::new(source.doc(), layout.clone(), (described.anchor.clone(), described.focus.clone()));
@@ -1135,7 +1135,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
             body_rect = body.rect;
             body_view = Some(body.view);
             if is_web {
-                web_tiles::paint(&mut app.canvas.web_tiles, ui, &source, body);
+                web_tiles::paint(&mut app.canvas.web_tiles, ui, &source, body, app.host.jobs_shared());
             }
             // Canvas controls take their presses first, then the tool host runs, then the caret shows over them.
             TextMarks::over(body.pages).areas(&areas).show_at(ui, body.rect);
@@ -1303,7 +1303,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
         let ctx = ui.ctx().clone();
         app.canvas.focus_page(&ctx);
     }
-    app.canvas.resident_pictures = if is_web { app.canvas.web_tiles.len() } else { out.resident_pictures() };
+    app.canvas.resident_pictures = out.resident_pictures() + if is_web { app.canvas.web_tiles.len() } else { 0 };
     app.canvas.view = state;
     if out.toggle_white_space {
         let _ = app.run("view.hideWhiteSpace", json!({"value": !app.session.view.hide_white_space}));

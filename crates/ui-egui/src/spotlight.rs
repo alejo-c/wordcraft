@@ -1,4 +1,5 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use egui::{Align2, Color32, Rect, Sense, Ui, pos2, vec2};
 use wordcraft_doc::{Document, Path, StoryRef};
@@ -29,6 +30,36 @@ pub(crate) struct StyleBlock {
     name: String,
     top: f32,
     bottom: f32,
+}
+
+#[derive(Default)]
+pub(crate) struct Cache {
+    layout: Option<Arc<DocLayout>>,
+    language: Option<crate::i18n::Lang>,
+    pages: HashMap<usize, ((f32, f32), Vec<StyleBlock>)>,
+    #[cfg(test)]
+    pub(crate) builds: usize,
+}
+
+impl Cache {
+    fn blocks(&mut self, document: &Document, layout: &Arc<DocLayout>, page: usize, visible: (f32, f32)) -> &[StyleBlock] {
+        let language = crate::i18n::current();
+        if self.language != Some(language) || !self.layout.as_ref().is_some_and(|prior| Arc::ptr_eq(prior, layout)) {
+            self.pages.clear();
+            self.layout = Some(layout.clone());
+            self.language = Some(language);
+        }
+        let cached = self.pages.entry(page).or_insert_with(|| ((f32::INFINITY, f32::NEG_INFINITY), Vec::new()));
+        if cached.0.0 > visible.0 || cached.0.1 < visible.1 {
+            let band = ((visible.0 / 512.0).floor() * 512.0 - 512.0, (visible.1 / 512.0).ceil() * 512.0 + 512.0);
+            *cached = (band, blocks_in_band(document, &layout.pages[page], Some(band)));
+            #[cfg(test)]
+            {
+                self.builds += 1;
+            }
+        }
+        &cached.1
+    }
 }
 
 #[cfg(test)]
@@ -86,13 +117,8 @@ fn block_rect(page: &Page, rect: Rect, block: &StyleBlock, left: bool) -> Option
     Some(Rect::from_min_max(pos2(x, rect.top() + block.top * scale), pos2(x + BLOCK_WIDTH, rect.top() + block.bottom * scale)))
 }
 
-fn paint_page(document: &Document, page: &Page, ui: &Ui, page_rect: Rect, clip: Rect, left: bool) {
-    let scale = page_rect.width() / page.w;
-    if !scale.is_finite() || scale <= 0.0 {
-        return;
-    }
-    let band_y = (((clip.min.y - page_rect.min.y) / scale) - 64.0, ((clip.max.y - page_rect.min.y) / scale) + 64.0);
-    for (index, block) in blocks_in_band(document, page, Some(band_y)).iter().enumerate() {
+fn paint_page(page: &Page, blocks: &[StyleBlock], ui: &Ui, page_rect: Rect, clip: Rect, left: bool) {
+    for (index, block) in blocks.iter().enumerate() {
         let Some(rect) = block_rect(page, page_rect, block, left) else { continue };
         let visible = rect.intersect(clip);
         if !visible.is_positive() {
@@ -109,7 +135,7 @@ fn paint_page(document: &Document, page: &Page, ui: &Ui, page_rect: Rect, clip: 
     }
 }
 
-pub(crate) fn show(app: &crate::WordApp, ui: &Ui, layout: &DocLayout, rects: &[Rect], bands: &[(f64, f64)], viewport: Rect) {
+pub(crate) fn show(app: &mut crate::WordApp, ui: &Ui, layout: &Arc<DocLayout>, rects: &[Rect], bands: &[(f64, f64)], viewport: Rect) {
     if !app.ui.spotlight {
         return;
     }
@@ -118,6 +144,7 @@ pub(crate) fn show(app: &crate::WordApp, ui: &Ui, layout: &DocLayout, rects: &[R
         return;
     }
     let left = on_left(app);
+    let mut cache = std::mem::take(&mut app.canvas.spotlight_cache);
     let document = crate::canvas::page_doc(app);
     for (index, page) in layout.pages.iter().enumerate() {
         let Some(rect) = rects.get(index).copied() else { continue };
@@ -128,9 +155,16 @@ pub(crate) fn show(app: &crate::WordApp, ui: &Ui, layout: &DocLayout, rects: &[R
         let edge = if left { rect.left() } else { rect.right() };
         let (min, max) = if left { (edge - gutter(app), edge) } else { (edge, edge + gutter(app)) };
         if clip.is_positive() && min < clip.right() && max > clip.left() {
-            paint_page(document, page, ui, rect, clip, left);
+            let scale = rect.width() / page.w;
+            if !scale.is_finite() || scale <= 0.0 {
+                continue;
+            }
+            let visible = ((clip.min.y - rect.min.y) / scale, (clip.max.y - rect.min.y) / scale);
+            paint_page(page, cache.blocks(document, layout, index, visible), ui, rect, clip, left);
         }
     }
+    cache.pages.retain(|index, _| rects.get(*index).is_some_and(|rect| rect.bottom() >= viewport.top() && rect.top() <= viewport.bottom()));
+    app.canvas.spotlight_cache = cache;
 }
 
 #[cfg(test)]

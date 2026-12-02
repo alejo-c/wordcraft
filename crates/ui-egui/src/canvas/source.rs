@@ -30,9 +30,7 @@ pub(super) struct WordPages {
     options: wordcraft_render::RenderOptions,
     /// The page a drag took an object off, and the object: rendered without it.
     hidden: Option<(usize, Pos)>,
-    /// When true, Web Layout's crisp tile cache paints the pages directly instead of `PageView`'s
-    /// whole-page + deferred detail textures.
-    skip_render: bool,
+    skip_detail: bool,
 }
 
 impl WordPages {
@@ -49,13 +47,12 @@ impl WordPages {
             view,
             options,
             hidden,
-            skip_render: false,
+            skip_detail: false,
         }
     }
 
-    /// Skip `PageView`'s own raster jobs when the canvas paints crisp tiles directly.
-    pub(super) fn skip_render(mut self, skip: bool) -> Self {
-        self.skip_render = skip;
+    pub(super) fn skip_detail(mut self, skip: bool) -> Self {
+        self.skip_detail = skip;
         self
     }
 
@@ -64,12 +61,10 @@ impl WordPages {
         Arc::clone(&self.doc)
     }
 
-    /// Borrow of the pass's document snapshot for synchronous tile rendering.
-    pub(super) fn doc_ref(&self) -> &Document {
-        &self.doc
+    pub(super) fn layout(&self) -> Arc<DocLayout> {
+        Arc::clone(&self.layout)
     }
 
-    /// Borrow of the pass's layout snapshot for synchronous tile rendering.
     pub(super) fn layout_ref(&self) -> &DocLayout {
         &self.layout
     }
@@ -104,7 +99,7 @@ impl ThumbSource<usize> for WordPages {
     }
 
     fn render(&self, page: &usize, request: &ThumbRequest) -> ThumbRender {
-        if self.skip_render {
+        if self.skip_detail && request.region.is_some() {
             return ThumbRender::Blank;
         }
         let index = *page;

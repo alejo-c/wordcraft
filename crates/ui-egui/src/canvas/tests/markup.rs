@@ -448,11 +448,8 @@ fn helix_cursor_movement_keeps_page_revision_stable_in_web_layout() {
     assert!(!h.state().canvas.line_number_overlays.is_empty(), "Helix renders visible line numbers through the screen overlay cache");
 }
 
-/// Scrolling through a tall Web Layout document paints crisp 1:1 tiles immediately on every scroll
-/// frame instead of waiting for `PageView`'s held/deferred detail texture, queues no background
-/// page-raster jobs, and releases tiles when leaving Web Layout.
 #[test]
-fn web_layout_scrolling_paints_crisp_tiles_without_dropping_detail() {
+fn web_layout_scrolling_defers_rasters_and_reuses_crisp_tiles() {
     let jobs = std::sync::Arc::new(craft::host::ManualJobs::new());
     let host = craft::host::Host::builder(crate::APP).i18n(crate::i18n::catalogs()).lang(craft::i18n::Lang::EN).jobs(jobs.clone()).build();
     let text = (0..500).map(|i| format!("Paragraph {i}: crisp Web Layout scrolling text.")).collect::<Vec<_>>().join("\n");
@@ -465,8 +462,14 @@ fn web_layout_scrolling_paints_crisp_tiles_without_dropping_detail() {
 
     let page_h = h.state_mut().session.layout().pages[0].h;
     assert!(page_h > 5000.0, "tall Web Layout page exceeds texture_side ({page_h} pt)");
-    assert!(h.state().canvas.web_tiles.last_painted >= 1, "initial Web Layout frame paints crisp tiles");
-    assert_eq!(jobs.waiting(), 0, "Web Layout skips PageView's low-res whole-page and deferred detail jobs");
+    assert_eq!(h.state().canvas.web_tiles.last_painted, 0, "input frames do not rasterize missing tiles");
+    assert!(jobs.waiting() > 0, "Web Layout renders through the host's background jobs");
+    jobs.run_all();
+    h.step();
+    assert!(h.state().canvas.web_tiles.last_painted >= 1, "finished jobs paint crisp tiles");
+    h.step();
+    assert_eq!(jobs.waiting(), 0, "a warm viewport schedules no raster work");
+    let layout = h.state_mut().session.layout();
 
     let factor = h.state().ui.touchpad_scroll_speed.touchpad_factor();
     for step_idx in 0..8 {
@@ -479,18 +482,87 @@ fn web_layout_scrolling_paints_crisp_tiles_without_dropping_detail() {
             source: egui::MouseWheelSource::Unknown,
         });
         h.step();
-        assert!(
-            h.state().canvas.web_tiles.last_painted >= 1,
-            "scroll frame {step_idx} paints crisp tiles immediately without falling back to blurry base texture"
-        );
-        assert_eq!(jobs.waiting(), 0, "scroll frame {step_idx} queues no deferred PageView detail jobs");
+        assert!(jobs.waiting() > 0, "newly exposed tiles render outside the input frame");
+        jobs.run_all();
+        h.step();
+        assert!(h.state().canvas.web_tiles.last_painted >= 1, "scroll frame {step_idx} paints crisp tiles after the background work finishes");
+        assert_eq!(jobs.waiting(), 0, "scroll frame {step_idx} reuses its rendered tiles");
     }
     assert!(h.state().canvas.view.offset.1 > 4000.0, "scrolled deep into the tall Web Layout page: {}", h.state().canvas.view.offset.1);
     assert!(h.state().canvas.web_tiles.total_bytes() <= 64 * 1024 * 1024, "tile cache stays within its memory budget");
+    assert!(std::sync::Arc::ptr_eq(&layout, &h.state_mut().session.layout()), "scrolling reuses document layout");
+
+    h.state_mut().run("text.insert", json!({"text": "Changed paragraph"})).unwrap();
+    h.step();
+    assert_eq!(h.state().canvas.web_tiles.last_painted, 0, "changed document never paints tiles from its old revision");
+    assert!(jobs.waiting() > 0);
+    jobs.run_all();
+    h.step();
+    assert!(h.state().canvas.web_tiles.last_painted > 0, "edited text receives fresh crisp tiles");
 
     h.state_mut().run("view.printLayout", json!({})).unwrap();
     steps(&mut h, 2);
     assert_eq!(h.state().canvas.web_tiles.len(), 0, "leaving Web Layout releases cached Web Layout tiles");
+}
+
+#[test]
+fn web_layout_custom_features_preserve_wheel_distance_and_reuse_overlays() {
+    let mut offsets = Vec::new();
+    for (helix, spotlight) in [(false, false), (true, true)] {
+        let jobs = std::sync::Arc::new(craft::host::ManualJobs::new());
+        let host = craft::host::Host::builder(crate::APP).i18n(crate::i18n::catalogs()).lang(craft::i18n::Lang::EN).jobs(jobs).build();
+        let mut a =
+            WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text(&"Line of text\n".repeat(120))), Default::default())
+                .with_host(std::sync::Arc::new(host));
+        a.helix_config = Some(crate::keys::helix::config::Config::default());
+        a.run("ui.animations", json!({"value": "off"})).unwrap();
+        a.run("ui.helix", json!({"value": helix})).unwrap();
+        a.run("ui.spotlight", json!({"value": spotlight})).unwrap();
+        a.run("layout.lineNumbers", json!({"restart": "continuous"})).unwrap();
+        a.run("view.webLayout", json!({})).unwrap();
+        let mut h = crate::test_harness::builder().with_size(egui::vec2(1280.0, 800.0)).build_eframe(|_| a);
+        let ctx = h.ctx.clone();
+        let window_host = craft::ui::runtime::windows::WindowHost::of(&ctx);
+        window_host.keep_access_tree();
+        h.state_mut().canvas.focus_page(&ctx);
+        h.run_steps(3);
+        let before = h.state().canvas.view.offset.1;
+        let overlays: Vec<_> = h.state().canvas.line_number_overlays.iter().map(|entry| entry.texture.id()).collect();
+        let builds = h.state().canvas.spotlight_cache.builds;
+        h.event(egui::Event::PointerMoved(egui::pos2(640.0, 400.0)));
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, -3.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+            source: egui::MouseWheelSource::Unknown,
+        });
+        h.step();
+        offsets.push(h.state().canvas.view.offset.1 - before);
+        if helix {
+            assert!(!overlays.is_empty());
+            assert_eq!(overlays, h.state().canvas.line_number_overlays.iter().map(|entry| entry.texture.id()).collect::<Vec<_>>());
+            assert!(builds > 0);
+            assert_eq!(builds, h.state().canvas.spotlight_cache.builds, "scrolling within cached coverage never rescans Spotlight paragraphs");
+            let tree = window_host.access_tree_view(egui::ViewportId::ROOT).expect("settled accessibility tree");
+            assert!(
+                !tree.with_role(craft::ui::runtime::access::Role::Node(egui::accesskit::Role::Canvas)).is_empty()
+                    && !tree.with_role(craft::ui::runtime::access::Role::Node(egui::accesskit::Role::TextRun)).is_empty(),
+                "the document stays exposed to accessibility"
+            );
+            h.state_mut().run("caret.helix", json!({"motion": "down", "count": 3})).unwrap();
+            h.run_steps(2);
+            assert_ne!(overlays, h.state().canvas.line_number_overlays.iter().map(|entry| entry.texture.id()).collect::<Vec<_>>());
+            h.state_mut().run("para.style", json!({"style": "Heading1"})).unwrap();
+            h.run_steps(2);
+            assert!(h.state().canvas.spotlight_cache.builds > builds, "style edits invalidate cached Spotlight spans");
+            assert!(h.output().shapes.iter().any(|shape| {
+                matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == crate::spotlight::color("Heading1") && rect.rect.width() > 15.0)
+            }));
+        }
+    }
+    assert!(offsets[0] > 0.0);
+    assert!((offsets[0] - offsets[1]).abs() < 0.01, "custom features preserve native wheel distance: {offsets:?}");
 }
 
 // ---------------------------------------------------------------------------------------
