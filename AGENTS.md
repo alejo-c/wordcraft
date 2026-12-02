@@ -77,3 +77,16 @@ WordCraft is a Rust word processor targeting Microsoft Word parity, for macOS, W
 - Headless column ([RFC-0052](https://github.com/storytold/craft-contrib/blob/main/rfcs/0052-headless-reach.md)): `cargo xtask parity` marks a catalog feature `headless: yes` only when its command is in the engine registry that `wordcraft-cli` and the MCP server load (never a `ui.*` id). A missing feature takes its `no`/`partial` value and `reach:` (`window`, `os` or `engine-gap`) from `HEADLESS` in `crates/engine/src/catalog.rs`, or reads `unknown`. When a command lands, delete its mark; `headless_marks_are_current` fails on a stale one.
 - Notes and progress: `plan/` is an optional gitignored notebook. Committed: `ROADMAP.md` (progress log), `docs/gaps.md`, `docs/roadmap.md`, `docs/target-app-parity.md`, `docs/architecture.md` and the parity checklists.
 - Contributor credits: `docs/contributors.md`.
+
+## Local navigation
+
+- Find and Replace behavior and verification, docs/find-replace-formatting.md
+- Find and Replace symbol locations, docs/map/find-replace.md
+- Symbol map coverage and conventions, docs/map/index.md
+- Workspace directories, docs/structure.md
+- Pending local work, TODO.md; completed local work, PROGRESS.md
+
+## Dialog automation
+
+- FormHost field updates deserialize the form, resetting skipped fields. Refresh transient parent-dialog context in WordForm::prepare.
+- FindReplaceDialog host checks appear only while Search Options is expanded; preserve that path in UI tests.
