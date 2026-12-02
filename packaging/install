@@ -8,7 +8,7 @@ BIN_DIR="${CARGO_HOME:-$HOME/.local/share/cargo}/bin"
 # Release profile overrides (kept out of Cargo.toml so dev/CI builds stay unchanged).
 # Keep panic=unwind (default): production code relies on catch_unwind (font decoding,
 # render context pool, Zotero, Mardok, craft-pdf).
-export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-8}"
 export CARGO_INCREMENTAL=0
 export CARGO_PROFILE_RELEASE_OPT_LEVEL="${CARGO_PROFILE_RELEASE_OPT_LEVEL:-3}"
 # Default to thin LTO: fat LTO + AVX2 (-C target-cpu=native) hits an LLVM 23 / rustc 1.99+
