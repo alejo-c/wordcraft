@@ -140,3 +140,10 @@ Before implementing file formats, codecs, protocols or reusable UI components, c
 
 - Mardok integration is a local feature. Read docs/mardok.md for its behavior, source locations and verification commands; upstream issue searches are unnecessary for local integration edits.
 - Use the linked ../../mardok parser to determine supported article inputs. WordCraft's document-opening formats and Mardok's output formats are separate contracts.
+## Local navigation
+- Find and Replace behavior and verification, docs/find-replace-formatting.md; symbol locations, docs/map/find-replace.md
+- Pending local work, TODO.md; existing custom plans, docs/TODO.md; completed work, PROGRESS.md and docs/PROGRESS.md
+
+## Dialog automation
+- FormHost field updates deserialize the form, resetting skipped fields. Refresh transient parent-dialog context in WordForm::prepare.
+- FindReplaceDialog host checks appear only while Search Options is expanded; preserve that path in UI tests.

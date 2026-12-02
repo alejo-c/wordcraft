@@ -1,0 +1,122 @@
+# Find and Replace
+
+- FindState, crates/engine/src/doc_state.rs:97, persistent query and options plus cached matches.
+  - Uses: document positions.
+  - Used by: search_full, read_opts, Find and Replace dialog build.
+- search_full, crates/engine/src/cmd/edit.rs:542, searches the current story and optionally expands replacement text.
+  - Uses: search_matches, find_pattern.
+  - Used by: search and replacement commands.
+- read_opts, crates/engine/src/cmd/edit.rs:705, updates search state from command parameters.
+  - Uses: FindState.
+  - Used by: Find, next/previous, and replacement commands.
+- replace_all, crates/engine/src/cmd/edit.rs:872, replaces all matches through document editing primitives.
+  - Uses: search_matches.
+  - Used by: edit.replaceAll.
+- open, crates/ui-egui/src/dialogs/find_replace.rs:278, opens or switches the shared Find and Replace dialog.
+  - Uses: build, open_with, FindDialog.
+  - Used by: dialog dispatch.
+- run_request, crates/ui-egui/src/dialogs/find_replace.rs:401, maps shared dialog requests to registered engine commands.
+  - Uses: params, WordApp::run.
+  - Used by: settle.
+- WordForm, crates/ui-egui/src/dialogs/host.rs:205, app-specific forms hosted by the shared dialog framework.
+  - Uses: FormHost, FormDialog.
+  - Used by: app dialog forms.
+- FormatFilter, crates/engine/src/cmd/find_format.rs:41, optional resolved formatting criteria.
+  - Uses: HighlightMatch, StyleFilter, StyleSheet::resolve_char_in.
+  - Used by: FindState, search_matches, runs, filter_value.
+- HighlightMatch, crates/engine/src/cmd/find_format.rs:29, any highlight or one specific highlight value.
+  - Uses: Highlight.
+  - Used by: FormatFilter, highlight, parse_apply, filter_value.
+- StyleFilter, crates/engine/src/cmd/find_format.rs:35, resolved style identifier and paragraph-versus-character classification.
+  - Uses: StyleKind.
+  - Used by: FormatFilter, style, parse_apply.
+- FormatApply, crates/engine/src/cmd/find_format.rs:59, character changes and an optional paragraph style.
+  - Uses: CharProps.
+  - Used by: replacement helpers and document protection.
+- flag, crates/engine/src/cmd/find_format.rs:127, validates optional boolean criteria.
+  - Uses: JSON object values.
+  - Used by: parse_filter, parse_apply.
+- text, crates/engine/src/cmd/find_format.rs:135, validates bounded nonempty string criteria.
+  - Uses: JSON object values.
+  - Used by: color, style, parse_filter, parse_apply.
+- size, crates/engine/src/cmd/find_format.rs:143, validates supported font sizes.
+  - Uses: JSON number values.
+  - Used by: parse_filter, parse_apply.
+- color, crates/engine/src/cmd/find_format.rs:153, validates text color criteria.
+  - Uses: text, TextColor::parse.
+  - Used by: parse_filter, parse_apply.
+- highlight_named, crates/engine/src/cmd/find_format.rs:160, resolves supported highlight names.
+  - Uses: Highlight::ALL.
+  - Used by: highlight, format.highlight.
+- highlight, crates/engine/src/cmd/find_format.rs:168, parses exact or any-color highlight criteria.
+  - Uses: highlight_named, HighlightMatch.
+  - Used by: parse_filter, parse_apply.
+- style, crates/engine/src/cmd/find_format.rs:182, resolves paragraph or character style criteria.
+  - Uses: document style lookup, StyleFilter.
+  - Used by: parse_filter, parse_apply.
+- object, crates/engine/src/cmd/find_format.rs:192, rejects unknown formatting keys and invalid container types.
+  - Uses: KEYS.
+  - Used by: parse_filter, parse_apply.
+- parse_filter, crates/engine/src/cmd/find_format.rs:203, validates search formatting parameters.
+  - Uses: flag, text, size, color, highlight, style.
+  - Used by: read.
+- parse_apply, crates/engine/src/cmd/find_format.rs:224, validates replacement formatting parameters.
+  - Uses: FormatApply, character properties, style lookup.
+  - Used by: read_with, check_formatting.
+- runs, crates/engine/src/cmd/find_format.rs:288, finds contiguous live text with the requested formatting.
+  - Uses: FormatFilter::run_matches, table_chr.
+  - Used by: search_matches for empty queries.
+- read, crates/engine/src/cmd/find_format.rs:261, updates persistent criteria after validation.
+  - Uses: parse_filter, FindState.
+  - Used by: Find and Replace command handlers.
+- read_with, crates/engine/src/cmd/find_format.rs:268, parses per-invocation replacement formatting.
+  - Uses: parse_apply.
+  - Used by: replace, replace_all, check_formatting.
+- check_replace, crates/engine/src/cmd/find_format.rs:272, refuses format-only replacement that would discard text without a valid replacement.
+  - Uses: find_pattern::parse_replace, keeps search state read-only.
+  - Used by: replace, replace_all.
+- table_chr, crates/engine/src/cmd/find_format.rs:327, resolves conditional character properties from the innermost table style.
+  - Uses: PartSet::of_cell, CharProps::overlay.
+  - Used by: runs, search_matches.
+- keeps_text, crates/engine/src/cmd/find_format.rs:354, identifies replacement formatting with empty replacement text.
+  - Uses: FindState, FormatApply.
+  - Used by: replace_all, replace_current, replacement_tracker.
+- apply_with, crates/engine/src/cmd/find_format.rs:358, applies replacement formatting while preserving tracked deletions.
+  - Uses: document formatting primitives, ParaPropTracker.
+  - Used by: replace_current, replace_text, replace_all.
+- replace_current, crates/engine/src/cmd/find_format.rs:395, applies formatting or replaces the currently selected match.
+  - Uses: keeps_text, apply_with, replacement_tracker, replace_text.
+  - Used by: edit.replace.
+- replacement_tracker, crates/engine/src/cmd/find_format.rs:404, captures paragraph properties for tracked replacement style changes.
+  - Uses: ParaPropTracker, keeps_text.
+  - Used by: replace_current, replace_all.
+- replace_text, crates/engine/src/cmd/find_format.rs:409, inserts replacement text and formats the resulting range.
+  - Uses: paste_text, apply_with.
+  - Used by: replace_current, tracked replace_all.
+- check_formatting, crates/engine/src/cmd/protect.rs:375, enforces formatting and style restrictions on replacement.
+  - Uses: read_with, FormatApply::has_direct_formatting, FormatApply::style_id.
+  - Used by: check_before.
+- highlight, crates/engine/src/cmd/format.rs:578, applies the named highlight color.
+  - Uses: find_format::highlight_named.
+  - Used by: format.highlight.
+- walk_between, crates/doc/src/text_walk.rs:87, visits paragraphs in a path interval without scanning preceding blocks.
+  - Uses: ordered block paths and recursive table traversal.
+  - Used by: Document::paths_between.
+- FormattingForm, crates/ui-egui/src/dialogs/find_replace.rs:26, hosts decoration criteria, replacement settings, and format-only actions.
+  - Uses: WordForm, labelled Select, GroupBox, registered engine commands.
+  - Used by: FindDialog settle through open_form.
+- FindDialog, crates/ui-egui/src/dialogs/find_replace.rs:39, adapts the shared dialog with formatting state and a child form.
+  - Uses: FindReplaceDialog, FormattingForm, polite result announcements.
+  - Used by: open, prepare, settle.
+- find_formatting test module, crates/engine/src/tests/find_formatting.rs:1, engine formatting search and replacement regressions.
+  - Uses: registered commands and document assertions.
+  - Used by: crates/engine/src/tests.rs:17; implementation registered in crates/engine/src/cmd.rs:17.
+- formatting_restriction_checks_replacement_formatting, crates/engine/src/cmd/protect/tests.rs:1100, guards replacement restrictions.
+  - Uses: edit.replace, edit.replaceAll, review.restrict.
+  - Used by: engine tests.
+- paths_between_neighbours_does_not_rescan_the_blocks_before_them, crates/doc/src/edit/tests.rs:30, guards bounded paragraph traversal work.
+  - Uses: Document::paths_between, work::count.
+  - Used by: document tests.
+- find_replace_formatting_dialog_filters_and_formats_without_changing_other_matches, crates/ui-egui/src/dialogs/tests.rs:937, guards keyboard selection, filtering, replacement decorations, and undo.
+  - Uses: hosted-dialog harness and accessibility tree.
+  - Used by: UI tests; neighboring tests cover cancel, reset, and formatting-only actions.

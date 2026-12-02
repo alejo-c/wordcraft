@@ -933,6 +933,101 @@ fn replace_all_with_regex_groups_from_the_dialog() {
     }
 }
 
+#[test]
+fn find_replace_formatting_dialog_filters_and_formats_without_changing_other_matches() {
+    let mut app = app_with("cat cat");
+    app.run("select.text", json!({"text": "cat"})).unwrap();
+    app.run("format.bold", json!({"value": true})).unwrap();
+    let mut h = super::host::testing::harness(app);
+    h.run_steps(2);
+    open_named(&mut h, "replace", json!({}));
+    set_field(&mut h, "find", "find", json!("cat"));
+    set_field(&mut h, "find", "replace", json!("fox"));
+    press(&mut h, "Search Options");
+    h.get_by_label("Show formatting options").focus();
+    h.run_steps(2);
+    h.key_press(egui::Key::Space);
+    h.run_steps(3);
+    assert!(is_open(h.state(), "findFormatting"));
+    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Find: Bold").focus();
+    h.run_steps(2);
+    assert!(h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Find: Bold").is_focused());
+    h.key_press(egui::Key::ArrowDown);
+    h.run_steps(2);
+    assert_eq!(fields_of(h.state(), "findFormatting")["find"]["bold"], true);
+    set_field(&mut h, "findFormatting", "replacement", json!({"bold": false, "italic": true, "underline": true, "superscript": true}));
+    press(&mut h, "OK");
+    assert_eq!(fields_of(h.state(), "find")["format"]["bold"], true);
+    press(&mut h, "Replace All");
+    assert_eq!(body_of(h.state()), "fox cat");
+    assert!(
+        h.query_all_by(|n| n.role() == egui::accesskit::Role::Label && n.data().live() == Some(egui::accesskit::Live::Polite))
+            .any(|n| n.value().is_some_and(|message| message.contains("All done.") && message.contains("Replacement formatting")))
+    );
+    h.state_mut().run("select.text", json!({"text": "fox"})).unwrap();
+    let st = h.state_mut().run("format.state", json!({})).unwrap();
+    assert_eq!(st["bold"], false);
+    assert_eq!(st["italic"], true);
+    assert_eq!(st["underline"], true);
+    assert_eq!(st["superscript"], true);
+    h.state_mut().run("edit.undo", json!({})).unwrap();
+    assert_eq!(body_of(h.state()), "cat cat");
+    h.state_mut().run("select.text", json!({"text": "cat"})).unwrap();
+    assert_eq!(h.state_mut().run("format.state", json!({})).unwrap()["bold"], true);
+}
+
+#[test]
+fn find_replace_formatting_options_cancel_and_clear_preserve_expected_replacement_behavior() {
+    let mut h = super::host::testing::harness(app_with("cat cat"));
+    h.run_steps(2);
+    open_named(&mut h, "replace", json!({}));
+    set_field(&mut h, "find", "find", json!("cat"));
+    set_field(&mut h, "find", "replace", json!(""));
+    press(&mut h, "Search Options");
+    h.get_by_label("Show formatting options").click();
+    h.run_steps(3);
+    set_field(&mut h, "findFormatting", "replacement", json!({"subscript": true}));
+    press(&mut h, "Cancel");
+    assert!(fields_of(h.state(), "find")["withFormat"].is_null());
+    h.get_by_label("Show formatting options").click();
+    h.run_steps(3);
+    set_field(&mut h, "findFormatting", "replacement", json!({"subscript": true}));
+    press(&mut h, "OK");
+    press(&mut h, "Replace All");
+    assert_eq!(body_of(h.state()), "cat cat");
+    h.state_mut().run("select.text", json!({"text": "cat"})).unwrap();
+    assert_eq!(h.state_mut().run("format.state", json!({})).unwrap()["subscript"], true);
+    h.get_by_label("Show formatting options").click();
+    h.run_steps(3);
+    press(&mut h, "No Formatting");
+    press(&mut h, "OK");
+    press(&mut h, "Replace All");
+    assert_eq!(body_of(h.state()), " ");
+}
+
+#[test]
+fn find_replace_formatting_without_text_uses_the_formatting_dialog_actions() {
+    let mut app = app_with("plain strong");
+    app.run("select.text", json!({"text": "strong"})).unwrap();
+    app.run("format.bold", json!({"value": true})).unwrap();
+    let mut h = super::host::testing::harness(app);
+    h.run_steps(2);
+    open_named(&mut h, "replace", json!({}));
+    set_field(&mut h, "find", "find", json!(""));
+    set_field(&mut h, "find", "replace", json!(""));
+    press(&mut h, "Search Options");
+    h.get_by_label("Show formatting options").click();
+    h.run_steps(3);
+    set_field(&mut h, "findFormatting", "find", json!({"bold": true}));
+    set_field(&mut h, "findFormatting", "replacement", json!({"bold": false, "italic": true}));
+    press(&mut h, "Find Next");
+    assert_eq!(h.state().session.selected_text(), "strong");
+    press(&mut h, "Replace All");
+    assert_eq!(body_of(h.state()), "plain strong");
+    assert_eq!(h.state_mut().run("edit.find", json!({"text": "", "format": {"italic": true}})).unwrap()["count"], 1);
+    assert_eq!(h.state().session.selected_text(), "strong");
+}
+
 // ---------------------------------------------------------------- Page Setup
 
 /// Opens Page Setup in `h`, edits the setup it shows (points) and answers OK.

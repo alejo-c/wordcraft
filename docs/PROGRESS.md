@@ -17,3 +17,4 @@ Format: one line per completed task, newest last, at most 20 words. Architecture
 - Merged upstream main into custom, updating craft-libs patches, SplitArea revision, and keyboard tab filters.
 - Fixed Helix o/O and append at paragraph breaks to stay on the current paragraph.
 - Added vertical band culling for tile/background rendering and gated idle Helix/Spotlight canvas work.
+- Merged Find and Replace formatting into custom, preserving Helix caret movement and upstream equation entry.

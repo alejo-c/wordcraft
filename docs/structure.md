@@ -8,9 +8,11 @@
 ├── LICENSE-APACHE
 ├── LICENSE-MIT
 ├── NOTICE
+├── PROGRESS.md
 ├── README.md
 ├── ROADMAP.md
 ├── SECURITY.md
+├── TODO.md
 ├── apps
 │   ├── wordcraft
 │   │   ├── Cargo.toml
@@ -62,6 +64,9 @@
 ├── contributors
 │   ├── contributors.json
 │   └── people.toml
+├── corpus
+│   └── docx
+│       └── README.md
 ├── craft-i18n.rev
 ├── crates
 │   ├── control-key
@@ -146,6 +151,7 @@
 │   ├── egui-037-migration-plan.md
 │   ├── feature-names.md
 │   ├── file-format-parity.md
+│   ├── find-replace-formatting.md
 │   ├── gaps.md
 │   ├── hardware-parity.md
 │   ├── images
@@ -164,6 +170,10 @@
 │   ├── localization-sl.md
 │   ├── localization-sv.md
 │   ├── localization-tr.md
+│   ├── map
+│   │   ├── caret.md
+│   │   ├── find-replace.md
+│   │   └── index.md
 │   ├── mardok.md
 │   ├── mcp.md
 │   ├── nightly-release-preparation.md
@@ -275,6 +285,7 @@
     ├── Cargo.toml
     └── src
         ├── assets.rs
+        ├── docx_corpus.rs
         ├── ico.rs
         ├── layers.rs
         ├── main.rs
@@ -282,5 +293,3 @@
         ├── stats.rs
         ├── version.rs
         └── visual_diff.rs
-
-76 directories, 208 files
