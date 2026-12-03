@@ -73,9 +73,9 @@ fn default_bindings(shortcut: &str) -> impl Iterator<Item = Binding> + '_ {
     shortcut.split(" / ").filter(|piece| !piece.is_empty()).filter_map(|piece| Binding::parse(piece).ok())
 }
 
-/// The page view's canvas zoom chords (Ctrl+=, Ctrl++, Ctrl+-, Ctrl+0, Ctrl+1) are Word's Subscript,
-/// Superscript, optional hyphen and paragraph spacing chords; the page zooms with Ctrl+wheel and the
-/// View tab, as the old app did, so the canvas's defaults are dropped and the app's bindings take the keys.
+/// Drop the framework canvas's default zoom chords so the app's own engine commands
+/// (`view.zoomIn`, `view.zoomOut`, `view.zoom100`, `para.single`) own Ctrl+=, Ctrl++, Ctrl+-,
+/// Ctrl+0 and Ctrl+1.
 fn with_word_chords(catalog: AppCatalog) -> AppCatalog {
     use craft::ui::canvas::ViewCommands;
     use craft::ui::runtime::commands::CommandSet as _;

@@ -199,11 +199,13 @@ fn row_ctrl_alt_q_types_at() {
 
 fn row_mod_minus_does_not_zoom_the_window() {
     let mut h = blank_rig();
+    let before = h.state().session.view.zoom;
     h.event(mod_key(egui::Key::Minus));
     h.step();
     h.event(mod_key(egui::Key::Minus));
     h.step();
-    assert_eq!(h.ctx.zoom_factor(), 1.0, "Mod+- is the optional hyphen, not window zoom");
+    assert_eq!(h.ctx.zoom_factor(), 1.0, "Mod+- zooms the document, not the window");
+    assert!(h.state().session.view.zoom < before, "Mod+- zooms the document out");
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -326,25 +328,69 @@ fn row_mod_shift_0_resets_the_interface_size_unless_bound() {
     assert!(h.state().session.view.focus_mode, "the user's binding runs");
 }
 
-/// Where Shift+0 types `=` (German, Swiss and Nordic layouts) the press is Ctrl+Shift+=, Superscript,
+/// Where Shift+0 types `=` (German, Swiss and Nordic layouts) the press is Ctrl+=, Zoom In,
 /// and the interface size stays.
 #[cfg(not(target_os = "macos"))]
-fn row_mod_shift_equals_stays_superscript() {
+fn row_mod_shift_equals_zooms_in_without_resetting_interface_size() {
     let mut a = app();
     a.run("document.setText", json!({"text": "x"})).unwrap();
     a.run("select.all", json!({})).unwrap();
     a.run("ui.interfaceSize", json!({"percent": 300})).unwrap();
     let mut h = harness(a);
     h.run_steps(6);
+    let before = h.state().session.view.zoom;
     let chord = egui::Modifiers { alt: false, ctrl: true, shift: true, mac_cmd: false, command: true };
     h.event(egui::Event::Key { key: egui::Key::Equals, physical_key: Some(egui::Key::Num0), pressed: true, repeat: false, modifiers: chord });
     h.step();
-    // The chord fires its command in that pass; the app runs it before the next pass (`raw_input_hook`).
     h.step();
-    assert_eq!(h.state().ui.interface_size.percent(), Some(300), "Ctrl+Shift+= doesn't reset");
+    assert_eq!(h.state().ui.interface_size.percent(), Some(300), "Ctrl+Shift+= doesn't reset interface size");
+    assert!(h.state().session.view.zoom > before, "Ctrl+Shift+= zooms the document in");
+}
+
+fn row_zoom_and_script_shortcuts() {
+    let mut a = app();
+    a.run("document.setText", json!({"text": "x"})).unwrap();
+    a.run("select.all", json!({})).unwrap();
+    let mut h = harness(a);
+    h.run_steps(6);
+
+    let zoom_of = |h: &egui_kittest::Harness<WordApp>| h.state().session.view.zoom;
+    let press = |h: &mut egui_kittest::Harness<WordApp>, key: egui::Key, modifiers: egui::Modifiers| {
+        h.event(egui::Event::Key { key, physical_key: Some(key), pressed: true, repeat: false, modifiers });
+        h.event(egui::Event::Key { key, physical_key: Some(key), pressed: false, repeat: false, modifiers });
+        h.step();
+        h.step();
+    };
+    let shift_mod = egui::Modifiers { shift: true, ..egui::Modifiers::COMMAND };
+
+    let z0 = zoom_of(&h);
+    press(&mut h, egui::Key::Equals, egui::Modifiers::COMMAND);
+    let z1 = zoom_of(&h);
+    assert!(z1 > z0, "Mod+= zooms in");
+
+    press(&mut h, egui::Key::Plus, egui::Modifiers::COMMAND);
+    let z2 = zoom_of(&h);
+    assert!(z2 > z1, "Mod++ zooms in");
+
+    press(&mut h, egui::Key::Equals, shift_mod);
+    let z3 = zoom_of(&h);
+    assert!(z3 > z2, "Mod+Shift+= zooms in");
+
+    press(&mut h, egui::Key::Minus, egui::Modifiers::COMMAND);
+    let z4 = zoom_of(&h);
+    assert!(z4 < z3, "Mod+- zooms out");
+
+    press(&mut h, egui::Key::Num0, egui::Modifiers::COMMAND);
+    assert!((zoom_of(&h) - 1.0).abs() < 1e-4, "Mod+0 resets zoom to 100%");
+
     let pos = wordcraft_doc::Pos { story: wordcraft_doc::StoryRef::Body, path: wordcraft_doc::Path::top(0), off: 0 };
+    press(&mut h, egui::Key::P, shift_mod);
     let props = h.state().session.doc.para_at(&pos).map(|p| p.props_of_char(0).clone()).unwrap_or_default();
-    assert_eq!(props.vert_align, Some(wordcraft_doc::props::VertAlign::Superscript), "Ctrl+Shift+= runs Superscript");
+    assert_eq!(props.vert_align, Some(wordcraft_doc::props::VertAlign::Superscript), "Mod+Shift+P runs Superscript");
+
+    press(&mut h, egui::Key::B, shift_mod);
+    let props = h.state().session.doc.para_at(&pos).map(|p| p.props_of_char(0).clone()).unwrap_or_default();
+    assert_eq!(props.vert_align, Some(wordcraft_doc::props::VertAlign::Subscript), "Mod+Shift+B runs Subscript");
 }
 
 /// The default chords reach their commands through the app's catalog and the board, and each does
@@ -356,6 +402,7 @@ fn default_chords_fire_their_commands() {
         ("Ctrl+Alt+1 applies Heading 1 and types nothing", row_heading_shortcut),
         ("Ctrl+Q resets the paragraph and does not close", row_ctrl_q_resets_the_paragraph),
         ("Mod+- does not zoom the window", row_mod_minus_does_not_zoom_the_window),
+        ("Mod+= / Mod++ / Mod+- / Mod+0 zoom and Mod+Shift+P/B script", row_zoom_and_script_shortcuts),
         ("Mod+Shift+C then Mod+Shift+V pastes formatting, not text", row_mod_shift_c_then_v_pastes_formatting_not_text),
         ("Mod+Shift+V without copied formatting pastes text only", row_mod_shift_v_without_copied_formatting_pastes_text_only),
         ("Shift+Delete cuts, Shift+Backspace erases", row_shift_delete_cuts_and_shift_backspace_erases),
@@ -366,7 +413,7 @@ fn default_chords_fire_their_commands() {
         ("unbound Ctrl+F1 collapses the ribbon, a second brings it back", row_unbound_ctrl_f1_collapses_the_ribbon),
         ("a bound Ctrl+F1 runs the bound command", row_bound_ctrl_f1_runs_the_bound_command),
         ("Mod+Shift+0 resets the interface size unless bound", row_mod_shift_0_resets_the_interface_size_unless_bound),
-        ("Mod+Shift+= stays Superscript", row_mod_shift_equals_stays_superscript),
+        ("Mod+Shift+= zooms in without resetting interface size", row_mod_shift_equals_zooms_in_without_resetting_interface_size),
     ]);
     for (name, row) in rows {
         eprintln!("row: {name}");
@@ -3613,11 +3660,11 @@ fn auto_cap_keeps_every_window_within_its_own_screen_when_scales_differ() {
 }
 
 /// #4030 review: where Shift+0 types `=` (German, Swiss and Nordic layouts) egui-winit reports `=`
-/// as the key and the zero only as the physical key. That press is Ctrl+Shift+=, Superscript, as
-/// on main; it doesn't reset the interface size.
+/// as the key and the zero only as the physical key. That press is Ctrl+= (Zoom In) and does not
+/// reset the interface size.
 #[cfg(not(target_os = "macos"))]
 #[test]
-fn ctrl_shift_equals_on_the_zero_key_stays_superscript() {
+fn ctrl_shift_equals_on_the_zero_key_zooms_in_without_resetting_interface_size() {
     let mut a = app();
     a.run("document.setText", json!({"text": "x"})).unwrap();
     a.run("select.all", json!({})).unwrap();
@@ -3626,15 +3673,13 @@ fn ctrl_shift_equals_on_the_zero_key_stays_superscript() {
     for _ in 0..6 {
         h.step();
     }
+    let before = h.state().session.view.zoom;
     let chord = egui::Modifiers { alt: false, ctrl: true, shift: true, mac_cmd: false, command: true };
     h.event(egui::Event::Key { key: egui::Key::Equals, physical_key: Some(egui::Key::Num0), pressed: true, repeat: false, modifiers: chord });
     h.step();
-    // The chord fires its command in that pass; the app runs it before the next pass (`raw_input_hook`).
     h.step();
     assert_eq!(h.state().ui.interface_size.percent(), Some(300), "Ctrl+Shift+= doesn't reset");
-    let pos = wordcraft_doc::Pos { story: wordcraft_doc::StoryRef::Body, path: wordcraft_doc::Path::top(0), off: 0 };
-    let props = h.state().session.doc.para_at(&pos).map(|p| p.props_of_char(0).clone()).unwrap_or_default();
-    assert_eq!(props.vert_align, Some(wordcraft_doc::props::VertAlign::Superscript), "Ctrl+Shift+= runs Superscript");
+    assert!(h.state().session.view.zoom > before, "Ctrl+Shift+= zooms in");
 }
 
 /// #980: F11 and View › Full Screen (`view.fullScreen`) take the window to full screen; a

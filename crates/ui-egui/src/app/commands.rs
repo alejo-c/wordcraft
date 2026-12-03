@@ -439,7 +439,9 @@ impl WordApp {
         if id == "view.outline" {
             self.ui.nav_tab = "headings".into();
         }
-        if matches!(id, "view.readColumnWidth" | "view.readTextSize" | "view.readLineSpacing") {
+        if matches!(id, "view.readColumnWidth" | "view.readTextSize" | "view.readLineSpacing")
+            || (self.session.view.read_mode && matches!(id, "view.zoomIn" | "view.zoomOut" | "view.zoom100"))
+        {
             self.canvas.read_force_reflow = true;
         }
         if id == "view.readMode" {
