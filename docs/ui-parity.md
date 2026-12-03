@@ -1,5 +1,7 @@
 # UI parity with Microsoft Word
 
+Status: 2026-12-03. Web Layout skips PageView base rasters, retains visible 1:1 stand-in tiles across rerenders, and prefetches adjacent rows. Native acceptance requires operator verification.
+
 Status: 2026-12-02. Web Layout schedules crisp tiles in background jobs and reuses custom overlays. Native responsiveness requires acceptance testing.
 
 Status: 2026-11-30. The local Mardok tab imports DOCX, ODT, JSON, IDML and DesignCraft articles. Desktop acceptance remains pending.
@@ -54,6 +56,7 @@ Spotlight status, 2026-11-17: WordCraft paragraph-style badges outside the page 
 
 ## Helix revision history
 
+- 2026-12-03: Retain visible Web Layout stand-in tiles across edits and prefetch adjacent rows so edits, style changes, and scrolls keep tile origins stable.
 - 2026-12-02: Preserve native wheel multipliers with custom features; reuse relative-number coverage across small scrolls.
 
 - 2026-11-23: Smooth-scroll plugin bindings map to native page movements; other plugin commands remain unsupported.

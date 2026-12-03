@@ -494,15 +494,123 @@ fn web_layout_scrolling_defers_rasters_and_reuses_crisp_tiles() {
 
     h.state_mut().run("text.insert", json!({"text": "Changed paragraph"})).unwrap();
     h.step();
-    assert_eq!(h.state().canvas.web_tiles.last_painted, 0, "changed document never paints tiles from its old revision");
+    assert_eq!(h.state().canvas.web_tiles.last_painted, 0, "changed document defers fresh tiles to background jobs");
     assert!(jobs.waiting() > 0);
     jobs.run_all();
     h.step();
     assert!(h.state().canvas.web_tiles.last_painted > 0, "edited text receives fresh crisp tiles");
+    assert_eq!(h.state().canvas.web_tiles.last_standin_painted, 0, "fresh tiles replace stand-in tiles");
 
     h.state_mut().run("view.printLayout", json!({})).unwrap();
     steps(&mut h, 2);
     assert_eq!(h.state().canvas.web_tiles.len(), 0, "leaving Web Layout releases cached Web Layout tiles");
+}
+
+#[test]
+fn web_layout_edits_styles_and_scroll_keep_painted_tile_origin_stable() {
+    fn canvas_tile_rects(shapes: &[egui::epaint::ClippedShape], view: egui::Rect) -> Vec<egui::Rect> {
+        let mut rects: Vec<egui::Rect> = shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default() => {
+                    let rect = mesh.calc_bounds();
+                    (rect.width() >= view.width() * 0.5 && rect.intersects(view)).then_some(rect)
+                }
+                _ => None,
+            })
+            .collect();
+        rects.sort_by(|a, b| a.min.y.total_cmp(&b.min.y).then_with(|| a.min.x.total_cmp(&b.min.x)));
+        rects
+    }
+
+    fn assert_same_origins(before: &[egui::Rect], after: &[egui::Rect], label: &str) {
+        assert_eq!(before.len(), after.len(), "{label}: tile count changed");
+        for (a, b) in before.iter().zip(after) {
+            assert!((a.min.x - b.min.x).abs() < 0.01 && (a.min.y - b.min.y).abs() < 0.01, "{label}: {a:?} -> {b:?}");
+        }
+    }
+
+    let jobs = std::sync::Arc::new(craft::host::ManualJobs::new());
+    let host = craft::host::Host::builder(crate::APP).i18n(crate::i18n::catalogs()).lang(craft::i18n::Lang::EN).jobs(jobs.clone()).build();
+    let text = (0..500).map(|i| format!("Paragraph {i}: stable Web Layout canvas test.")).collect::<Vec<_>>().join("\n");
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text(&text)), Default::default())
+        .with_host(std::sync::Arc::new(host));
+    a.run("ui.animations", json!({"value": "off"})).unwrap();
+    a.run("view.webLayout", json!({})).unwrap();
+    let mut h = crate::test_harness::builder().with_size(egui::vec2(1280.0, 800.0)).build_eframe(|_| a);
+    steps(&mut h, 3);
+    jobs.run_all();
+    h.step();
+
+    let view = h.state().canvas.shown.view;
+    let baseline = canvas_tile_rects(&h.output().shapes, view);
+    assert!(!baseline.is_empty(), "warm Web Layout paints crisp tiles");
+    assert_eq!(
+        h.state().canvas.resident_pictures,
+        h.state().canvas.web_tiles.len(),
+        "Web Layout skips PageView's downscaled whole-page base texture"
+    );
+
+    h.state_mut().run("text.insert", json!({"text": "x"})).unwrap();
+    h.step();
+    let during_edit = canvas_tile_rects(&h.output().shapes, view);
+    assert_eq!(h.state().canvas.web_tiles.last_painted, 0);
+    assert!(h.state().canvas.web_tiles.last_standin_painted > 0);
+    assert_same_origins(&baseline, &during_edit, "edit shifted tile");
+    jobs.run_all();
+    h.step();
+    let after_edit = canvas_tile_rects(&h.output().shapes, view);
+    assert_eq!(h.state().canvas.web_tiles.last_standin_painted, 0);
+    assert_same_origins(&during_edit, &after_edit, "fresh edit tile jumped");
+
+    let height_before = h.state_mut().session.layout().pages[0].h;
+    h.state_mut().run("para.style", json!({"style": "Heading1"})).unwrap();
+    h.step();
+    let height_after = h.state_mut().session.layout().pages[0].h;
+    assert_ne!(height_before, height_after, "Heading1 changes Web Layout page height");
+    let during_style = canvas_tile_rects(&h.output().shapes, view);
+    assert_eq!(h.state().canvas.web_tiles.last_painted, 0);
+    assert!(h.state().canvas.web_tiles.last_standin_painted > 0);
+    assert_same_origins(&after_edit, &during_style, "style apply shifted tile");
+    jobs.run_all();
+    h.step();
+    let after_style = canvas_tile_rects(&h.output().shapes, view);
+    assert_eq!(h.state().canvas.web_tiles.last_standin_painted, 0);
+    assert_same_origins(&during_style, &after_style, "fresh style tile jumped");
+
+    let factor = h.state().ui.touchpad_scroll_speed.touchpad_factor();
+    h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(640.0, 400.0)));
+    h.input_mut().events.push(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -300.0 / factor),
+        phase: egui::TouchPhase::Move,
+        modifiers: egui::Modifiers::NONE,
+        source: egui::MouseWheelSource::Unknown,
+    });
+    h.step();
+    let during_scroll = canvas_tile_rects(&h.output().shapes, view);
+    assert!(h.state().canvas.web_tiles.last_painted >= 1, "prefetched tiles stay crisp during scroll");
+    assert_eq!(h.state().canvas.web_tiles.last_standin_painted, 0);
+    jobs.run_all();
+    h.step();
+    let after_scroll = canvas_tile_rects(&h.output().shapes, view);
+    assert_same_origins(&during_scroll, &after_scroll, "scroll tile jumped");
+
+    click_at(&mut h, view.center());
+    jobs.run_all();
+    h.step();
+    let scrolled_baseline = canvas_tile_rects(&h.output().shapes, view);
+    h.state_mut().run("text.insert", json!({"text": "y"})).unwrap();
+    h.step();
+    let scrolled_during_edit = canvas_tile_rects(&h.output().shapes, view);
+    assert_eq!(h.state().canvas.web_tiles.last_painted, 0);
+    assert!(h.state().canvas.web_tiles.last_standin_painted > 0, "scrolled edit keeps stand-in tiles at exact position");
+    assert_same_origins(&scrolled_baseline, &scrolled_during_edit, "scrolled edit shifted tile");
+    jobs.run_all();
+    h.step();
+    let scrolled_after_edit = canvas_tile_rects(&h.output().shapes, view);
+    assert_eq!(h.state().canvas.web_tiles.last_standin_painted, 0);
+    assert_same_origins(&scrolled_during_edit, &scrolled_after_edit, "scrolled fresh tile jumped");
 }
 
 #[test]

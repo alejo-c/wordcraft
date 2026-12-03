@@ -1,5 +1,7 @@
 # Where WordCraft falls short of Word
 
+Status: 2026-12-03. Web Layout skips PageView base rasters and retains visible 1:1 stand-in tiles across edits to prevent canvas jitter. Native acceptance remains pending.
+
 Status: 2026-12-02. Web Layout raster jobs and custom overlay caches address local scrolling stalls. Native performance acceptance remains pending.
 
 Status: 2026-11-30. Local Mardok import covers every implemented parser input; ranked Word gaps remain unchanged. Desktop acceptance remains pending.
@@ -210,6 +212,7 @@ Page Setup's margin, paper-size and document-grid number boxes scroll long text 
 
 ## Revision history
 
+- 2026-12-03: Retain visible Web Layout stand-in tiles across rerenders and skip PageView base rasters; ranked Word gaps remain unchanged.
 - 2026-12-02: Defer Web Layout tiles and reuse Helix/Spotlight overlays; ranked Word gaps remain unchanged.
 
 - 2026-11-30: Mardok imports DOCX, ODT, JSON, IDML and DesignCraft; SciELO Markup input remains unsupported by the linked parser.

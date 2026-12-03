@@ -30,7 +30,7 @@ pub(super) struct WordPages {
     options: wordcraft_render::RenderOptions,
     /// The page a drag took an object off, and the object: rendered without it.
     hidden: Option<(usize, Pos)>,
-    skip_detail: bool,
+    skip_render: bool,
 }
 
 impl WordPages {
@@ -47,12 +47,12 @@ impl WordPages {
             view,
             options,
             hidden,
-            skip_detail: false,
+            skip_render: false,
         }
     }
 
-    pub(super) fn skip_detail(mut self, skip: bool) -> Self {
-        self.skip_detail = skip;
+    pub(super) fn skip_render(mut self, skip: bool) -> Self {
+        self.skip_render = skip;
         self
     }
 
@@ -99,7 +99,7 @@ impl ThumbSource<usize> for WordPages {
     }
 
     fn render(&self, page: &usize, request: &ThumbRequest) -> ThumbRender {
-        if self.skip_detail && request.region.is_some() {
+        if self.skip_render {
             return ThumbRender::Blank;
         }
         let index = *page;

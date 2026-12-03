@@ -2,9 +2,9 @@
 
 ## Pending
 
-- Verify Web Layout scrolling responsiveness after rebuilding, with Helix, Spotlight, and relative line numbers enabled.
-  - Compare native mouse-wheel behavior with main and check browser interaction.
-  - Automated deferred-rendering, wheel-distance, and overlay-cache regressions passed.
+- Verify Web Layout scrolling responsiveness and canvas stability after rebuilding, with Helix, Spotlight, and relative line numbers enabled.
+  - Compare native mouse-wheel behavior with main, check typing and paragraph style changes for zero jitter, and check browser interaction.
+  - Automated deferred-rendering, stand-in origin stability, wheel-distance, and overlay-cache regressions passed.
 
 - Verify Find and Replace formatting in the native application and browser build.
   - Source: operator UI verification instructions; docs/find-replace-formatting.md.

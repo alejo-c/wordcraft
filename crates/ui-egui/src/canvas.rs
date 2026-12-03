@@ -1097,7 +1097,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
     if let Some(gutter_rect) = web_gutter_rect {
         ui.painter().with_clip_rect(full).rect_filled(gutter_rect, 0.0, paper_fill);
     }
-    let source = source::WordPages::new(app, layout, dim_body, hidden).skip_detail(is_web);
+    let source = source::WordPages::new(app, layout, dim_body, hidden).skip_render(is_web);
     // The describer owns its snapshot, as the source does, so the page view can hold it while the body edits the app.
     let described = preview_sel(app).unwrap_or(app.session.sel_ends()).clone();
     let describer = crate::a11y::DocumentDescriber::new(source.doc(), layout.clone(), (described.anchor.clone(), described.focus.clone()));
@@ -1303,7 +1303,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
         let ctx = ui.ctx().clone();
         app.canvas.focus_page(&ctx);
     }
-    app.canvas.resident_pictures = out.resident_pictures() + if is_web { app.canvas.web_tiles.len() } else { 0 };
+    app.canvas.resident_pictures = if is_web { app.canvas.web_tiles.len() } else { out.resident_pictures() };
     app.canvas.view = state;
     if out.toggle_white_space {
         let _ = app.run("view.hideWhiteSpace", json!({"value": !app.session.view.hide_white_space}));

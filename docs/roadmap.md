@@ -1,5 +1,7 @@
 # WordCraft roadmap: milestones and what's next
 
+Status: 2026-12-03. Web Layout retains visible 1:1 stand-in tiles across rerenders, prefetches adjacent rows, and skips PageView base rasters. Native acceptance remains for operator verification.
+
 Status: 2026-12-02. Web Layout uses deferred raster jobs and cached custom overlays. Native responsiveness remains for operator verification.
 
 Status: 2026-11-21. Web Layout line numbers use a fixed compact gutter. Native and browser acceptance remain pending.
@@ -92,6 +94,7 @@ languages, screen-reader access, ecosystem decisions (VBA, add-ins, cloud), an i
 
 ## Revision history
 
+- 2026-12-03: Prevent Web Layout canvas jitter on edits, paragraph style changes, and scrolling by skipping PageView base rasters and keeping 1:1 stand-in tiles; native acceptance pending.
 - 2026-12-02: Restore deferred Web Layout rendering while retaining Helix, relative line numbers, and Spotlight; native acceptance pending.
 
 - 2026-11-21: Added a fixed compact Web Layout line-number gutter; verify gutter placement in the browser.

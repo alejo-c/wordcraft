@@ -150,4 +150,5 @@ Before implementing file formats, codecs, protocols or reusable UI components, c
 
 ## Canvas performance and verification
 - Preserve main's wheel multipliers; schedule native Web Layout tile rasters through host jobs. See docs/map/scrolling.md.
+- Skip PageView base page rasters in Web Layout and retain visible crisp tiles as 1:1 stand-ins during rerenders to avoid ThumbFit::Contain aspect-centering jitter.
 - The settled accessibility tree currently exposes the document as Canvas named Document, with TextRun descendants. Use WindowHost::access_tree_view for canvas assertions.

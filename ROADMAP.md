@@ -1,5 +1,7 @@
 # WordCraft roadmap
 
+Status: 2026-12-03. Web Layout skips PageView base rasters, retains visible 1:1 stand-in tiles across edits, and prefetches adjacent rows. Native acceptance requires operator verification.
+
 Status: 2026-12-02. Web Layout uses deferred raster jobs and cached custom overlays. Native responsiveness requires operator verification.
 
 Status: 2026-11-30. Local Mardok article import accepts every implemented parser input. Desktop acceptance remains pending; Word-parity estimates are unchanged.
@@ -999,6 +1001,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 ## Revision history
 
+- 2026-12-03: Web Layout retains exact-position stand-in tiles during rerenders and skips PageView base rasters to prevent edit/style/scroll jitter; native acceptance pending.
 - 2026-12-02: Web Layout schedules raster jobs and reuses Helix/Spotlight overlay coverage; native performance acceptance pending.
 
 - 2026-11-23: Helix smooth-scroll plugin bindings use native page motions; other plugin commands remain unsupported.
