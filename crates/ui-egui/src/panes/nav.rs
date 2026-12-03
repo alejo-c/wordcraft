@@ -6,6 +6,8 @@ use craft::ui::display::Text;
 use craft::ui::list::{List, ListRow, RowEvent};
 use craft::ui::primitives::Span;
 use craft::ui::runtime::focus::{self, FocusTarget};
+use craft::ui::runtime::keys::{Intent, with_window_intents};
+use craft::ui::runtime::measure;
 use craft::ui::tabs::{Tab, TabKind, TabStrip};
 use craft::ui::text::TextField;
 use egui::Ui;
@@ -30,19 +32,26 @@ fn places(rows: &[Place]) -> impl ItemSource<usize> + '_ {
 /// Draws the Navigation pane: search box and tabs, page list, find results and heading outline.
 pub(super) fn nav(app: &mut WordApp, ui: &mut Ui) {
     let ctx = ui.ctx().clone();
-    search(app, ui, &ctx);
-    tabs(app, ui);
-    match app.ui.nav_tab.as_str() {
+    let mut close = search(app, ui, &ctx);
+    let mut focused = tabs(app, ui);
+    focused |= match app.ui.nav_tab.as_str() {
         "pages" => pages(app, ui),
         "results" => results(app, ui),
         _ => headings(app, ui, &ctx),
+    };
+    if !close && focused && !measure::active(&ctx) && with_window_intents(&ctx, false, |window| window.take(Intent::Cancel)) {
+        close = true;
+    }
+    if close {
+        let _ = app.run("view.navigationPane", json!({"value": false}));
+        app.canvas.focus_page(&ctx);
     }
 }
 
 /// The search field. Ctrl+F with text selected searches for it, as Word does (a selection within one line, at
 /// most 255 characters): the text is the field's and the field takes focus with it selected. The search runs as
 /// the user types; an edit event that carries the text already searched for runs nothing.
-fn search(app: &mut WordApp, ui: &mut Ui, ctx: &egui::Context) {
+fn search(app: &mut WordApp, ui: &mut Ui, ctx: &egui::Context) -> bool {
     let qid = app.window_id("nav_query");
     let field = app.window_id("nav_query_field");
     let stored = ui.data(|d| d.get_temp::<String>(qid)).unwrap_or_default();
@@ -51,7 +60,7 @@ fn search(app: &mut WordApp, ui: &mut Ui, ctx: &egui::Context) {
     let focus = app.nav_search_focus;
     let picked = focus.then(|| app.session.selected_text()).filter(|t| !t.is_empty() && !t.contains(['\n', '\r']) && t.chars().count() <= 255);
     let shown = picked.clone().unwrap_or_else(|| stored.clone());
-    let mut text_field = TextField::search(tl!("Search document").to_owned(), Bind::given(shown.clone())).id(field);
+    let mut text_field = TextField::search(tl!("Search document").to_owned(), Bind::given(shown.clone())).id(field).submits().keeps_on_escape();
     if focus {
         text_field = text_field.select_on_focus();
     }
@@ -75,10 +84,14 @@ fn search(app: &mut WordApp, ui: &mut Ui, ctx: &egui::Context) {
         } else {
             app.session.find.results.clear();
         }
+    } else if out.submitted && !q.is_empty() {
+        app.ui.nav_tab = "results".into();
+        let _ = app.run("edit.findNext", json!({"text": q}));
     }
+    out.escaped
 }
 
-fn tabs(app: &mut WordApp, ui: &mut Ui) {
+fn tabs(app: &mut WordApp, ui: &mut Ui) -> bool {
     let labels: Vec<Place> = TABS.iter().enumerate().map(|(at, (_, label))| (at, tl!(label).to_owned())).collect();
     let shown = TABS.iter().position(|(key, _)| *key == app.ui.nav_tab).unwrap_or(0);
     let out = TabStrip::new(tl!("Navigation views").to_owned())
@@ -89,6 +102,7 @@ fn tabs(app: &mut WordApp, ui: &mut Ui) {
     if let Some((key, _)) = out.picked.and_then(|k| TABS.get(k)) {
         app.ui.nav_tab = (*key).into();
     }
+    out.response.response.has_focus()
 }
 
 /// The key a selection event picked, if it picked one row.
@@ -100,7 +114,7 @@ fn picked_row(event: &CollectionEvent<usize, RowEvent>) -> Option<usize> {
     }
 }
 
-fn pages(app: &mut WordApp, ui: &mut Ui) {
+fn pages(app: &mut WordApp, ui: &mut Ui) -> bool {
     let labels: Vec<Place> = app
         .session
         .layout()
@@ -117,6 +131,7 @@ fn pages(app: &mut WordApp, ui: &mut Ui) {
     for page in out.events.iter().filter_map(picked_row) {
         let _ = app.run("edit.goto", json!({"page": page + 1}));
     }
+    out.response.has_focus()
 }
 
 /// One find result: the row's text with the hit marked, as the spans of its label.
@@ -125,7 +140,7 @@ struct Hit {
     spans: Vec<Span<'static>>,
 }
 
-fn results(app: &mut WordApp, ui: &mut Ui) {
+fn results(app: &mut WordApp, ui: &mut Ui) -> bool {
     let results = app.session.find.results.clone();
     Text::new(format!("{} results", results.len())).show(ui);
     // Each hit with its surrounding text, the hit itself marked.
@@ -157,6 +172,7 @@ fn results(app: &mut WordApp, ui: &mut Ui) {
             let _ = app.run("select.range", json!({"anchor": a, "focus": b}));
         }
     }
+    out.response.has_focus()
 }
 
 /// The outline as a tree source: the headings that show (none under a collapsed one), each keyed by its place in
@@ -219,11 +235,11 @@ impl DisplayOrder<usize> for Outline<'_> {
 
 impl ItemSource<usize> for Outline<'_> {}
 
-fn headings(app: &mut WordApp, ui: &mut Ui, ctx: &egui::Context) {
+fn headings(app: &mut WordApp, ui: &mut Ui, ctx: &egui::Context) -> bool {
     let items = nav_headings(&app.session.doc);
     if items.is_empty() {
         Text::new(tl!("Create an interactive outline of your document.\n\nIt's a great way to keep track of where you are or quickly move your content around.\n\nTo get started, go to the Home tab and apply Heading styles to the headings in your document.").to_owned()).show(ui);
-        return;
+        return false;
     }
     let caret = app.session.sel.focus.clone();
     let current = items.iter().rposition(|(path, ..)| *path <= caret.path);
@@ -263,6 +279,7 @@ fn headings(app: &mut WordApp, ui: &mut Ui, ctx: &egui::Context) {
         app.canvas.scroll_to_caret = false;
         app.canvas.focus_page(ctx);
     }
+    out.response.has_focus()
 }
 
 /// The body's headings (paragraphs with an outline level) in document order, as (path, level,

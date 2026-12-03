@@ -492,3 +492,96 @@ fn right_clicking_a_style_in_styles_pane_opens_its_menu_without_applying_it() {
     h.run_steps(3);
     assert_eq!(style_at_caret(h.state()), "Heading1", "primary click applies the style");
 }
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn navigation_search_enter_steps_through_matches_and_escape_hides_pane() {
+    use egui_kittest::kittest::Queryable;
+
+    let app = crate::WordApp::new(
+        wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Kilns fire clay. Kilns cool. Kilns rest.")),
+        crate::Services::default(),
+    );
+    let mut h = pane_harness(app);
+    let send_key = |h: &mut egui_kittest::Harness<'static, crate::WordApp>, key, modifiers| {
+        for pressed in [true, false] {
+            h.event(egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers });
+        }
+        crate::test_harness::frames(h, 4);
+    };
+
+    send_key(&mut h, egui::Key::F, egui::Modifiers::COMMAND);
+    assert!(h.state().session.view.nav_pane);
+    assert!(h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Search document").is_focused());
+
+    h.event(egui::Event::Text("Kilns".into()));
+    crate::test_harness::frames(&mut h, 4);
+    let results = h.state().session.find.results.clone();
+    assert_eq!(results.len(), 3);
+    assert_eq!((h.state().session.sel.anchor.clone(), h.state().session.sel.focus.clone()), results[0]);
+
+    send_key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!((h.state().session.sel.anchor.clone(), h.state().session.sel.focus.clone()), results[1]);
+    assert!(h.state().session.view.nav_pane);
+    assert!(h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Search document").is_focused());
+
+    send_key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!((h.state().session.sel.anchor.clone(), h.state().session.sel.focus.clone()), results[2]);
+
+    send_key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!((h.state().session.sel.anchor.clone(), h.state().session.sel.focus.clone()), results[0]);
+
+    send_key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(!h.state().session.view.nav_pane);
+    assert!(h.state().canvas.focused(&h.ctx));
+    assert_eq!((h.state().session.sel.anchor.clone(), h.state().session.sel.focus.clone()), results[0]);
+
+    let qid = h.state().window_id("nav_query");
+    h.ctx.data_mut(|d| d.insert_temp(qid, String::new()));
+    h.state_mut().run("select.collapse", serde_json::json!({})).unwrap();
+    send_key(&mut h, egui::Key::F, egui::Modifiers::COMMAND);
+    assert!(h.state().session.view.nav_pane);
+    send_key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(!h.state().session.view.nav_pane);
+    assert!(h.state().canvas.focused(&h.ctx));
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn navigation_escape_from_results_hides_pane_without_leaving_full_screen() {
+    use egui_kittest::kittest::Queryable;
+
+    let mut app = crate::WordApp::new(
+        wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Kilns fire clay. Kilns cool.")),
+        crate::Services::default(),
+    );
+    app.run("view.fullScreen", serde_json::json!({"value": true})).unwrap();
+    let mut h = pane_harness(app);
+    let send_key = |h: &mut egui_kittest::Harness<'static, crate::WordApp>, key, modifiers| {
+        for pressed in [true, false] {
+            h.event(egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers });
+        }
+        crate::test_harness::frames(h, 4);
+    };
+
+    send_key(&mut h, egui::Key::F, egui::Modifiers::COMMAND);
+    h.event(egui::Event::Text("Kilns".into()));
+    crate::test_harness::frames(&mut h, 4);
+    assert!(h.state().session.view.nav_pane);
+    assert!(h.state().session.view.full_screen);
+
+    h.get_by_role_and_label(egui::accesskit::Role::List, "Results").focus();
+    crate::test_harness::frames(&mut h, 3);
+    send_key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(!h.state().session.view.nav_pane);
+    assert!(h.state().canvas.focused(&h.ctx));
+    assert!(h.state().session.view.full_screen);
+
+    h.state_mut().run("view.navigationPane", serde_json::json!({"value": true})).unwrap();
+    crate::test_harness::frames(&mut h, 4);
+    let ctx = h.ctx.clone();
+    h.state_mut().canvas.focus_page(&ctx);
+    crate::test_harness::frames(&mut h, 3);
+    send_key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(h.state().session.view.nav_pane);
+}
