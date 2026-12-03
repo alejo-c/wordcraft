@@ -120,3 +120,9 @@
 - find_replace_formatting_dialog_filters_and_formats_without_changing_other_matches, crates/ui-egui/src/dialogs/tests.rs:937, guards keyboard selection, filtering, replacement decorations, and undo.
   - Uses: hosted-dialog harness and accessibility tree.
   - Used by: UI tests; neighboring tests cover cancel, reset, and formatting-only actions.
+- nav, crates/ui-egui/src/panes/nav.rs:33, renders the Navigation pane and hides it on Escape from the search field or pane views.
+  - Uses: search, tabs, pages, results, headings, with_window_intents, view.navigationPane, focus_page.
+  - Used by: panes::pane_body.
+- search, crates/ui-egui/src/panes/nav.rs:54, renders the Navigation search field, advances matches on Enter via edit.findNext, and reports Escape.
+  - Uses: TextField::search, edit.find, edit.findNext.
+  - Used by: nav.

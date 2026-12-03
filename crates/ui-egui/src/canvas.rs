@@ -144,6 +144,8 @@ pub struct CanvasState {
     pub(crate) turning: Option<crate::objects::Turning>,
     /// Page content fingerprints of the current layout, for the page revision.
     pub(crate) page_keys: PageKeys,
+    /// Cached `(body.y, body.bottom)` pairs for `PageView::bodies`, keyed by the `DocLayout` instance.
+    pub(crate) page_bodies: Option<(std::sync::Weak<DocLayout>, std::rc::Rc<Vec<(f64, f64)>>)>,
     /// The caret colour last worked out and the key of the place it was worked out for, so a blink doesn't rebuild the
     /// page's draw list every frame (`cursor::caret_color_at`).
     pub(crate) caret_bg: Option<(u64, Color32)>,
@@ -155,8 +157,8 @@ pub struct CanvasState {
     pub(crate) helix_align: Option<egui::Align>,
     /// Helix modal editing state: mode, pending keys, count and insert history.
     pub(crate) helix: crate::keys::helix::State,
-    /// Set while a command runs for a mouse drag on a table: the pointer is already
-    /// on the target, so the view stays put instead of following the caret (#1738).
+    /// Set while a pointer-triggered command runs through `WordApp::run_keep_view`
+    /// to suppress automatic scrolling to the caret.
     pub keep_view: bool,
     /// A heading navigation click aligns its page against the navigation pane, not just visible.
     pub(crate) nav_to_caret: bool,
@@ -270,6 +272,20 @@ pub struct CanvasState {
     /// selection, and the document's own layout, which a view change replaces), so a still pointer
     /// doesn't lay the document out every frame. Set only while the page shows the preview.
     table_preview_layout: Option<(TablePreviewKey, wordcraft_doc::Document, wordcraft_engine::Selection, Arc<DocLayout>)>,
+    /// Snapshot of `session.doc` for `(document_id, rev)`, shared via `Arc::clone` across
+    /// unchanged frames instead of cloning the full `Document` every pass.
+    doc_snapshot: Option<((u64, u64), Arc<wordcraft_doc::Document>)>,
+    /// On the web, Mod+Shift+V pasted formatting from its key press: the browser's paste event
+    /// that follows is the same keystroke and pastes nothing (#5616). Any other key press, pointer
+    /// press, focus change, or wait past `PASTE_WAIT` clears it.
+    pub(crate) ignore_next_paste: bool,
+    /// Input time (seconds) when `ignore_next_paste` was armed.
+    pub(crate) paste_wait_since: Option<f64>,
+    /// Whether the platform sends a paste event after Mod+Shift+V's key (true on the web).
+    pub(crate) paste_event_follows_chord: bool,
+    /// The paired browser paste arrived and was dropped in the same frame as Mod+Shift+V, before
+    /// `run_fired` runs in the next frame.
+    pub(crate) paste_event_consumed_same_frame: bool,
 }
 
 /// Active scrollbar-thumb drag tracked by the canvas so multi-frame drags keep advancing smoothly
@@ -285,6 +301,19 @@ struct ScrollbarDrag {
 type TablePreviewKey = ((String, serde_json::Value, u64, u64, wordcraft_engine::Selection), Arc<DocLayout>);
 
 impl CanvasState {
+    /// Returns cached `(body.y, body.bottom)` pairs for `layout`, rebuilding only when the layout changes.
+    pub(crate) fn cached_page_bodies(&mut self, layout: &Arc<DocLayout>) -> std::rc::Rc<Vec<(f64, f64)>> {
+        if let Some((weak, bodies)) = &self.page_bodies
+            && weak.upgrade().is_some_and(|prev| Arc::ptr_eq(&prev, layout))
+        {
+            return std::rc::Rc::clone(bodies);
+        }
+        let bodies: std::rc::Rc<Vec<(f64, f64)>> =
+            std::rc::Rc::new(layout.pages.iter().map(|p| (f64::from(p.body.y), f64::from(p.body.bottom()))).collect());
+        self.page_bodies = Some((Arc::downgrade(layout), std::rc::Rc::clone(&bodies)));
+        bodies
+    }
+
     /// Another document is shown in the window: everything about the page that was shown (drags,
     /// menus, the input method's composition, a scroll in progress…) starts afresh. What belongs
     /// to the window or the user stays: the colours last applied, the ruler's tab kind and the
@@ -428,6 +457,7 @@ impl Default for CanvasState {
             frame_held: false,
             turning: None,
             page_keys: PageKeys::default(),
+            page_bodies: None,
             caret_bg: None,
             markup_facts: Cell::new(None),
             scroll_to_caret: true,
@@ -483,6 +513,11 @@ impl Default for CanvasState {
             spotlight_cache: crate::spotlight::Cache::default(),
             web_tiles: web_tiles::WebTileCache::default(),
             table_preview_layout: None,
+            doc_snapshot: None,
+            ignore_next_paste: false,
+            paste_wait_since: None,
+            paste_event_follows_chord: cfg!(target_arch = "wasm32"),
+            paste_event_consumed_same_frame: false,
         }
     }
 }
@@ -1077,7 +1112,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
     let hidden = crate::objects::dragged_off_page(app.canvas.object_gesture.as_ref());
     let selected = selection_page_rects(app, layout);
     let areas = mark_areas(app, layout, &selected);
-    let bodies: Vec<(f64, f64)> = layout.pages.iter().map(|p| (f64::from(p.body.y), f64::from(p.body.bottom()))).collect();
+    let bodies = app.canvas.cached_page_bodies(layout);
     let is_web = app.session.view.mode == wordcraft_layout::ViewMode::Web;
     if !is_web {
         app.canvas.web_tiles.clear();

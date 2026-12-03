@@ -1,6 +1,6 @@
 # Scrolling and custom overlay performance
 
-- show_pages, crates/ui-egui/src/canvas.rs:1046, skips PageView rasters in Web Layout and paints crisp background tiles with custom overlays.
+- show_pages, crates/ui-egui/src/canvas.rs:1081, skips PageView rasters in Web Layout and paints crisp background tiles with custom overlays.
   Uses: WordPages::skip_render, WebTileCache, paint_helix_overlays, spotlight::show.
   Used by: canvas::show.
 - WebTileCache, crates/ui-egui/src/canvas/web_tiles.rs:83, retains bounded crisp Web Layout tiles, holds visible 1:1 stand-ins during rerenders, prefetches adjacent rows, and schedules rasters through the host JobQueue.
