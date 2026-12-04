@@ -111,7 +111,7 @@ pub fn specs() -> Vec<CommandSpec> {
                 |c, on| c.vert_align = Some(if on { VertAlign::Subscript } else { VertAlign::Baseline }),
             )
         })
-        .key("Mod+="),
+        .key("Mod+Shift+B"),
         CommandSpec::new("format.superscript", "Superscript", "Home › Font", |s, v| {
             toggle(
                 s,
@@ -120,7 +120,7 @@ pub fn specs() -> Vec<CommandSpec> {
                 |c, on| c.vert_align = Some(if on { VertAlign::Superscript } else { VertAlign::Baseline }),
             )
         })
-        .key("Mod+Shift+="),
+        .key("Mod+Shift+P"),
         CommandSpec::new("format.allCaps", "All Caps", "Home › Font › Font", |s, v| toggle(s, v, |r| r.caps, |c, on| c.caps = Some(on)))
             .key("Mod+Shift+A"),
         CommandSpec::new("format.smallCaps", "Small Caps", "Home › Font › Font", |s, v| {
@@ -136,7 +136,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("format.emboss", "Emboss", "Home › Font › Font", |s, v| toggle(s, v, |r| r.emboss, |c, on| c.emboss = Some(on))),
         CommandSpec::new("format.engrave", "Engrave", "Home › Font › Font", |s, v| toggle(s, v, |r| r.engrave, |c, on| c.engrave = Some(on))),
         CommandSpec::new("format.font", "Font", "Home › Font", font).key("Mod+Shift+F").params(r#"{"name"?: string, "eastAsia"?: string}"#),
-        CommandSpec::new("format.size", "Font Size", "Home › Font", size).key("Mod+Shift+P").params(r#"{"size": number}"#),
+        CommandSpec::new("format.size", "Font Size", "Home › Font", size).params(r#"{"size": number}"#),
         CommandSpec::new("format.growFont", "Increase Font Size", "Home › Font", |s, _| step_size(s, 1)).key("Mod+Shift+. / Mod+Shift+>"),
         CommandSpec::new("format.shrinkFont", "Decrease Font Size", "Home › Font", |s, _| step_size(s, -1)).key("Mod+Shift+, / Mod+Shift+<"),
         CommandSpec::new("format.growFont1", "Grow Font 1 Point", "Home › Font", |s, _| nudge_size(s, 1.0)).key("Mod+]"),

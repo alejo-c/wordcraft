@@ -202,6 +202,16 @@ fn word_default_shortcuts_resolve() {
 }
 
 #[test]
+fn zoom_and_script_shortcuts_resolve() {
+    assert_eq!(id("Mod+="), Some("view.zoomIn"));
+    assert_eq!(id("Mod++"), Some("view.zoomIn"));
+    assert_eq!(id("Mod+-"), Some("view.zoomOut"));
+    assert_eq!(id("Mod+0"), Some("view.zoom100"));
+    assert_eq!(id("Mod+Shift+B"), Some("format.subscript"));
+    assert_eq!(id("Mod+Shift+P"), Some("format.superscript"));
+}
+
+#[test]
 fn word_default_shortcuts_resolve_per_platform() {
     if cfg!(target_os = "macos") {
         assert_eq!(id("Mod+Shift+G"), Some("edit.findPrevious"));
@@ -9224,6 +9234,17 @@ fn zoom_in_and_out_step_from_current_zoom_and_leave_fit_modes() {
     assert_eq!(last, 10);
     run(&mut s, "view.zoom100", json!({}));
     assert_eq!(pct(&s), 100);
+
+    run(&mut s, "view.readMode", json!({}));
+    assert!(s.view.read_mode);
+    run(&mut s, "view.zoomIn", json!({}));
+    assert_eq!((s.view.read_zoom * 100.0).round() as i32, 110);
+    run(&mut s, "view.zoomOut", json!({}));
+    run(&mut s, "view.zoomOut", json!({}));
+    assert_eq!((s.view.read_zoom * 100.0).round() as i32, 90);
+    run(&mut s, "view.zoom100", json!({}));
+    assert_eq!((s.view.read_zoom * 100.0).round() as i32, 100);
+    assert_eq!(pct(&s), 100, "Read Mode zoom does not alter normal view zoom");
 }
 
 /// Comments, revisions and dates read the real clock (#188: the web stamped 2026-01-01).

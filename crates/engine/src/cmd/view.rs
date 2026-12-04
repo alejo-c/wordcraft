@@ -85,16 +85,36 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("view.zoom", "Zoom", "View › Zoom", zoom)
             .params(r#"{"value": percent (10-500) | "pageWidth" | "onePage" | "multiplePages"}"#)
             .pure(),
-        CommandSpec::new("view.zoom100", "100%", "View › Zoom", |s, _| zoom(s, &json!({"value": 100}))).pure(),
-        CommandSpec::new("view.zoomIn", "Zoom In", "View › Zoom", |s, _| {
-            let z = ((s.view.zoom * 10.0).round() / 10.0 + 0.1).min(5.0);
-            zoom(s, &json!({"value": z * 100.0}))
+        CommandSpec::new("view.zoom100", "100%", "View › Zoom", |s, _| {
+            if s.view.read_mode {
+                read_text_size(s, &json!({"value": 100}))
+            } else {
+                zoom(s, &json!({"value": 100}))
+            }
         })
+        .key("Mod+0")
+        .pure(),
+        CommandSpec::new("view.zoomIn", "Zoom In", "View › Zoom", |s, _| {
+            if s.view.read_mode {
+                let pct = ((s.view.read_zoom * 100.0).round() + 10.0).min(150.0);
+                read_text_size(s, &json!({"value": pct}))
+            } else {
+                let z = ((s.view.zoom * 10.0).round() / 10.0 + 0.1).min(5.0);
+                zoom(s, &json!({"value": z * 100.0}))
+            }
+        })
+        .key("Mod+= / Mod++")
         .pure(),
         CommandSpec::new("view.zoomOut", "Zoom Out", "View › Zoom", |s, _| {
-            let z = ((s.view.zoom * 10.0).round() / 10.0 - 0.1).max(0.1);
-            zoom(s, &json!({"value": z * 100.0}))
+            if s.view.read_mode {
+                let pct = ((s.view.read_zoom * 100.0).round() - 10.0).max(75.0);
+                read_text_size(s, &json!({"value": pct}))
+            } else {
+                let z = ((s.view.zoom * 10.0).round() / 10.0 - 0.1).max(0.1);
+                zoom(s, &json!({"value": z * 100.0}))
+            }
         })
+        .key("Mod+-")
         .pure(),
         CommandSpec::new("view.onePage", "One Page", "View › Zoom", |s, _| zoom(s, &json!({"value": "onePage"}))).pure(),
         CommandSpec::new("view.multiplePages", "Multiple Pages", "View › Zoom", |s, _| zoom(s, &json!({"value": "multiplePages"}))).pure(),

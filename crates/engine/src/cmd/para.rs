@@ -131,8 +131,7 @@ pub fn specs() -> Vec<CommandSpec> {
                     p.space_before_auto = Some(false);
                 }
             })
-        })
-        .key("Mod+0"),
+        }),
         CommandSpec::new("para.removeSpaceAfter", "Remove Space After Paragraph", "Home › Paragraph › Line Spacing", |s, _| {
             let rp = cur(s);
             let has = rp.space_after > 0.0;
