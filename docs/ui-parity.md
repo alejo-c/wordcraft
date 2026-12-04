@@ -1,5 +1,7 @@
 # UI parity with Microsoft Word
 
+Status: 2026-12-04. Helix movement and mode switching pass native child-window regressions. Interactive acceptance remains pending.
+
 Status: 2026-12-03. Web Layout skips PageView base rasters, retains visible 1:1 stand-in tiles across rerenders, and prefetches adjacent rows. Native acceptance requires operator verification.
 
 Status: 2026-12-02. Web Layout schedules crisp tiles in background jobs and reuses custom overlays. Native responsiveness requires acceptance testing.
@@ -46,6 +48,8 @@ Spotlight status, 2026-11-17: WordCraft paragraph-style badges outside the page 
 - The floating selection toolbar stays hidden during modal editing; right-click formatting controls remain available.
 - This implementation uses WordCraft's single selection. Multiple cursors, named registers, syntax objects, surrounds, shell commands, macros and Helix window management are not implemented. Paragraph-based commands operate on document paragraphs.
 - Regression coverage: crates/engine/src/cmd/helix/tests.rs and crates/ui-egui/src/keys/helix/tests.rs. Native and browser interaction need manual verification.
+- 2026-12-04 verification: the Helix test selection passes all 51 cases, including native child-window navigation and Insert. Native checking, workspace formatting, Clippy and layering pass. The headless preview and focused Document canvas accessibility tree were inspected; interactive acceptance remains pending.
+- Validation limits: full CI terminated during workspace test compilation with exit 143 after formatting and Clippy passed. WASM libraries pass; the test-target gate retains the documented native-only Mardok import failures. Logs: /tmp/wordcraft-helix-ci-final.log and /tmp/wordcraft-helix-wasm.log.
 - Verification on 2026-11-17: 75 keyboard tests, Helix engine/typing regressions, native checks, Clippy, WASM, interface audit, assets and layering passed; headless previews were inspected.
 - Full cargo xtask ci stops at 26 existing engine failures in layout, proofing and ODT. The same failures reproduce on main at 69ea4477.
 - Initial Helix merge validation on custom: keyboard and Helix regressions, native checking, formatting, Clippy, assets and layering passed. Full CI retains the documented engine failures; two Spotlight tests assume enabled-by-default, while custom already defaults it off.
@@ -56,6 +60,7 @@ Spotlight status, 2026-11-17: WordCraft paragraph-style badges outside the page 
 
 ## Helix revision history
 
+- 2026-12-04: Native document-window scopes permit Helix input; consumed command letters do not leak into Insert. Desktop and browser verification remain pending.
 - 2026-12-03: Retain visible Web Layout stand-in tiles across edits and prefetch adjacent rows so edits, style changes, and scrolls keep tile origins stable.
 - 2026-12-02: Preserve native wheel multipliers with custom features; reuse relative-number coverage across small scrolls.
 

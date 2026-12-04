@@ -99,6 +99,12 @@ pub fn page_input(app: &mut WordApp, inputs: &[EditorInput], pass: &ToolPass, ct
             continue;
         }
         if app.ui.helix_editing {
+            if let EditorInput::Text(text) = e
+                && crate::keys::helix::take_filtered_text(app, text)
+            {
+                batch.committing = false;
+                continue;
+            }
             if matches!(e, EditorInput::Cancel) && crate::keys::helix::cancel(app) {
                 crate::keys::helix::after_event(app);
                 continue;

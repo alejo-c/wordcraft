@@ -1,5 +1,7 @@
+use craft::ui::runtime::overlay::{self, Rank};
 use egui::{Event, Key, Modifiers};
 use serde_json::{Value, json};
+use std::collections::VecDeque;
 
 use crate::WordApp;
 
@@ -62,6 +64,7 @@ pub(crate) struct State {
     pending: Option<Pending>,
     drop_text: bool,
     raw_filtered: bool,
+    filtered_text: VecDeque<String>,
     document: Option<u64>,
     last_find: Option<(String, bool, bool)>,
     insert_start: usize,
@@ -566,13 +569,14 @@ fn accepts_input(app: &WordApp, ctx: &egui::Context) -> bool {
         && !app.ui.backstage
         && !app.modal_open()
         && !app.keytips_active
-        && !craft::ui::runtime::overlay::any_open(ctx, craft::ui::runtime::overlay::OpenFilter::Keys)
+        && overlay::top(ctx).and_then(|id| overlay::entry(ctx, id)).is_none_or(|entry| entry.rank == Rank::Window)
         && !crate::chrome::search::is_open(app)
         && app.canvas.focused(ctx)
 }
 
 /// Applies Helix's raw keyboard events and returns the ones the rest of the app still sees.
 pub(super) fn filter_events(app: &mut WordApp, events: &[Event]) -> Vec<Event> {
+    app.canvas.helix.filtered_text.clear();
     let mut kept = Vec::with_capacity(events.len());
     for (index, e) in events.iter().enumerate() {
         let text_follows = app.ui.helix_editing
@@ -584,6 +588,9 @@ pub(super) fn filter_events(app: &mut WordApp, events: &[Event]) -> Vec<Event> {
                 .take_while(|e| !matches!(e, Event::Key { pressed: true, .. }))
                 .any(|e| matches!(e, Event::Text(_)));
         if event(app, e, text_follows) {
+            if let Event::Text(text) | Event::Ime(egui::ImeEvent::Commit(text)) = e {
+                app.canvas.helix.filtered_text.push_back(text.clone());
+            }
             after_event(app);
         } else {
             kept.push(e.clone());
@@ -616,6 +623,7 @@ pub(crate) fn filter_raw_events(app: &mut WordApp, ctx: &egui::Context, viewport
 
 /// Fallback pass-start filter for viewports or harnesses that bypassed [`filter_raw_events`].
 pub(crate) fn raw_events(app: &mut WordApp, ctx: &egui::Context) {
+    app.canvas.helix.filtered_text.clear();
     if !app.ui.helix_editing {
         app.canvas.helix.raw_filtered = false;
         return;
@@ -626,6 +634,15 @@ pub(crate) fn raw_events(app: &mut WordApp, ctx: &egui::Context) {
     let events = ctx.input(|i| i.events.clone());
     let kept = filter_events(app, &events);
     ctx.input_mut(|i| i.events = kept);
+}
+
+pub(super) fn take_filtered_text(app: &mut WordApp, text: &str) -> bool {
+    if app.canvas.helix.filtered_text.front().is_some_and(|filtered| filtered == text) {
+        app.canvas.helix.filtered_text.pop_front();
+        true
+    } else {
+        false
+    }
 }
 
 /// Keeps multiple Insert-mode editor inputs within one pass in the same Insert undo group.

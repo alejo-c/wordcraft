@@ -12,9 +12,14 @@
 
 ## Deferred / low priority
 
+- Diagnose the workspace test-build termination and rerun full CI.
+  - Helix validation passed formatting and workspace Clippy, then cargo xtask ci terminated during test compilation with exit 143.
+  - The cause is unknown. Log: /tmp/wordcraft-helix-ci-final.log.
+
 - Make Mardok's native integration tests compatible with the upstream WebAssembly test-compilation gate without reducing native coverage.
   - xtask now checks engine test targets for wasm32-unknown-unknown; crates/engine/src/mardok/tests.rs imports native-only mardok_core, mardok_parser and process.
   - The WebAssembly library check passes; the added test-target check fails. Log: /tmp/wordcraft-merge-wasm.log.
+  - Reproduced during Helix validation: libraries pass; engine tests still fail on native-only Mardok imports. Log: /tmp/wordcraft-helix-wasm.log.
 
 - Investigate engine verification failures reproduced on upstream main at 3f33f90f.
   - cmd::packs::tests::swiss_german_and_portugal_portuguese_keep_their_languages_rules fails German hyphenation for Zusammenarbeit.

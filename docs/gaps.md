@@ -1,5 +1,7 @@
 # Where WordCraft falls short of Word
 
+Status: 2026-12-04. Local Helix navigation regression has native child-window coverage; interactive acceptance remains pending. Ranked Word gaps are unchanged.
+
 Status: 2026-12-03. Web Layout skips PageView base rasters and retains visible 1:1 stand-in tiles across edits to prevent canvas jitter. Native acceptance remains pending.
 
 Status: 2026-12-02. Web Layout raster jobs and custom overlay caches address local scrolling stalls. Native performance acceptance remains pending.
@@ -20,6 +22,7 @@ Helix status: 2026-11-23. Smooth-scroll plugin bindings use native page movement
 - 2026-11-17 revision: added vertical view alignment, block caret rendering, relative line numbers and optional line shading.
 - 2026-11-18 revision: relative labels use Layout line numbering. Insert uses native WordCraft modifier shortcuts.
 - 2026-11-23 revision: smooth-scroll plugin bindings use native page movements; peek and other plugin commands remain unsupported.
+- 2026-12-04 revision: restore native child-window Helix movement and prevent mode-command letters from typing after entering Insert.
 
 ## Word gap assessment
 

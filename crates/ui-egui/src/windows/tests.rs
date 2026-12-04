@@ -1303,6 +1303,65 @@ fn windowless_root_draws_every_document_in_a_child_and_closes_exactly_the_reques
     assert_eq!(a.window_count(), 1);
 }
 
+#[test]
+fn helix_movements_and_insert_work_in_native_document_windows() {
+    for windowless in [false, true] {
+        let mut rig = if windowless { Rig::windowless() } else { Rig::new() };
+        let mut a = app("Root document");
+        rig.frames(&mut a, 2);
+        if !windowless {
+            a.run("file.new", json!({})).unwrap();
+        }
+        a.run("select.all", json!({})).unwrap();
+        a.run("text.insert", json!({"text": "One"})).unwrap();
+        a.run("text.newParagraph", json!({})).unwrap();
+        a.run("text.insert", json!({"text": "Two"})).unwrap();
+        a.run("caret.docStart", json!({})).unwrap();
+        a.helix_config = Some(crate::keys::helix::config::Config::default());
+        a.run("ui.helix", json!({"value": true})).unwrap();
+        a.canvas.focus_page(&rig.ctx());
+        rig.frames(&mut a, 3);
+        let viewport = a.active_viewport();
+        assert_ne!(viewport, ViewportId::ROOT);
+        rig.focus(viewport);
+        rig.frames(&mut a, 2);
+        let original = text(&a);
+        let revision = a.session.rev();
+        let tap = |rig: &mut Rig, a: &mut WordApp, key, typed: Option<&str>| {
+            let mut events = vec![egui::Event::Key { key, physical_key: Some(key), pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }];
+            if let Some(typed) = typed {
+                events.push(egui::Event::Text(typed.into()));
+            }
+            events.push(egui::Event::Key { key, physical_key: Some(key), pressed: false, repeat: false, modifiers: egui::Modifiers::NONE });
+            rig.kit.send(viewport, events);
+            rig.frame(a);
+        };
+        let start = wordcraft_engine::cmd::helix::cursor(&a.session);
+        tap(&mut rig, &mut a, egui::Key::L, Some("l"));
+        assert!(wordcraft_engine::cmd::helix::cursor(&a.session) > start);
+        tap(&mut rig, &mut a, egui::Key::H, Some("h"));
+        assert_eq!(wordcraft_engine::cmd::helix::cursor(&a.session), start);
+        tap(&mut rig, &mut a, egui::Key::J, Some("j"));
+        assert!(
+            wordcraft_engine::cmd::helix::cursor(&a.session).path > start.path,
+            "from {start:?} to {:?}",
+            wordcraft_engine::cmd::helix::cursor(&a.session)
+        );
+        tap(&mut rig, &mut a, egui::Key::K, Some("k"));
+        assert_eq!(wordcraft_engine::cmd::helix::cursor(&a.session), start);
+        tap(&mut rig, &mut a, egui::Key::ArrowRight, None);
+        assert!(wordcraft_engine::cmd::helix::cursor(&a.session) > start);
+        assert_eq!(text(&a), original);
+        assert_eq!(a.session.rev(), revision);
+        tap(&mut rig, &mut a, egui::Key::I, Some("i"));
+        assert_eq!(a.run("ui.helixMode", json!({})).unwrap()["mode"], "insert");
+        tap(&mut rig, &mut a, egui::Key::Z, Some("Z"));
+        tap(&mut rig, &mut a, egui::Key::Escape, None);
+        assert_eq!(a.run("ui.helixMode", json!({})).unwrap()["mode"], "normal");
+        assert_eq!(text(&a), "OZne\nTwo");
+    }
+}
+
 /// `ui.closeWindow` says so when nothing was asked: a Save prompt is already up (spec rule 4).
 #[test]
 fn ui_closewindow_reports_not_requested_while_a_prompt_is_up() {

@@ -858,6 +858,20 @@ fn fallback_page_input_guard_prevents_normal_mode_mutations_without_raw_hook() {
     assert_eq!(body(h.state()), original);
     assert_eq!(h.state().session.rev(), initial_rev);
     assert_eq!(h.state().session.sel.focus.path, wordcraft_doc::Path(vec![1]));
+    let before = wordcraft_engine::cmd::helix::cursor(&h.state().session);
+    h.input_mut().events.push(Event::Key { key: Key::L, physical_key: Some(Key::L), pressed: true, repeat: false, modifiers: Modifiers::NONE });
+    h.step();
+    assert_eq!(wordcraft_engine::cmd::helix::cursor(&h.state().session), before);
+    h.input_mut().events.push(Event::Text("l".into()));
+    h.step();
+    assert!(wordcraft_engine::cmd::helix::cursor(&h.state().session) > before);
+    h.input_mut().events.extend([
+        Event::Key { key: Key::L, physical_key: Some(Key::L), pressed: true, repeat: false, modifiers: Modifiers::NONE },
+        Event::Text("h".into()),
+    ]);
+    h.step();
+    assert_eq!(wordcraft_engine::cmd::helix::cursor(&h.state().session), before);
+    assert_eq!(body(h.state()), original);
 }
 
 fn helix_caret_screen(h: &mut egui_kittest::Harness<'static, WordApp>) -> (f32, f32, egui::Rect) {

@@ -1,6 +1,6 @@
 # Typing parity with Word
 
-Status: 2026-11-17. Helix mode switches retain paste-key tracking; copy and paste use the system clipboard without registers.
+Status: 2026-12-04. Helix accepts native document-window scopes and consumes mode-command text once. Desktop and browser acceptance remain pending.
 
 ## Optional Helix keyboard path
 
@@ -9,6 +9,7 @@ Status: 2026-11-17. Helix mode switches retain paste-key tracking; copy and past
 - Press tracking precedes modal dispatch. A plain v after a modifier shortcut switches Normal/Select without pasting on release; native paste releases without a press retain their fallback.
 - y and delete/change copies publish through the existing clipboard commands. p/P/R read the current system clipboard, including external changes. No Helix register is kept.
 - Native Helix keymaps override modal canvas bindings before default handlers. Printable remaps follow committed text, preserving Caps Lock and keyboard layout behavior. Special keys and modifier chords use Helix notation. Insert-mode prefixes wait for their continuation, replay mismatches as typing, and retain the existing undo grouping. IME composition in Insert mode remains ordinary text input.
+- A native document window's focus scope permits Helix canvas input. Popups and modals retain their keys. Text consumed by the fallback filter is suppressed in the routed editor copy, including commands that enter Insert.
 - Character selections use the document's grapheme and complex-script caret stops. Select-mode extension retains an inclusive anchor when reversing direction.
 - Insert sessions group typing, deletion and paragraph insertion until Escape. Change and Open include their initial deletion or paragraph insertion in that checkpoint.
 - The dot binding replays recorded mutating insert commands, with bounded recording. Navigation inside an insertion is not recorded.
@@ -17,6 +18,7 @@ Status: 2026-11-17. Helix mode switches retain paste-key tracking; copy and past
 
 ## Helix revision history
 
+- 2026-12-04: Restore movement in native child document windows and suppress duplicate mode-command text; native window and split-input regressions pass.
 - 2026-11-17: Added optional modal input and selection regressions alongside the existing Word typing path.
 - 2026-11-17: Added configuration-driven keys, nested Insert sequences, movement arrays and clipboard regression coverage.
 - 2026-11-17: Added v-release regressions and clipboard-only default bindings, including remaps and disabled-provider command arrays.

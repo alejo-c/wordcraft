@@ -1,5 +1,7 @@
 # WordCraft roadmap
 
+Status: 2026-12-04. Local Helix movement and mode switching pass native document-window regressions; interactive acceptance remains pending.
+
 Status: 2026-12-03. Web Layout skips PageView base rasters, retains visible 1:1 stand-in tiles across edits, and prefetches adjacent rows. Native acceptance requires operator verification.
 
 Status: 2026-12-02. Web Layout uses deferred raster jobs and cached custom overlays. Native responsiveness requires operator verification.
@@ -168,6 +170,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
    (20–30 h).
 
 ## Progress log
+- 2026-12-04: Restored local Helix movement in native document windows and prevented Insert-command text leakage.
 - 2026-11-17: Moved Spotlight badges into a dedicated gutter beside each page.
 
 - 2026-11-17: Helix modal editing adds movement, selection-first edits, rich-text yanking, insertion repeat and persistent preferences.
@@ -1002,6 +1005,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 ## Revision history
 
+- 2026-12-04: Helix accepts native document-window scopes, with navigation and Insert regression coverage; interactive acceptance pending.
 - 2026-12-03: Web Layout retains exact-position stand-in tiles during rerenders and skips PageView base rasters to prevent edit/style/scroll jitter; native acceptance pending.
 - 2026-12-02: Web Layout schedules raster jobs and reuses Helix/Spotlight overlay coverage; native performance acceptance pending.
 

@@ -24,3 +24,27 @@
 - Keep upstream's hidden-deletion and equation-entry guards while exposing left and right through logical_step for Helix.
 - Native startup, apps/wordcraft/src/main.rs:525, retains custom's disabled startup update check after upstream startup restructuring.
 - Existing equation and Helix movement regressions cover both sides of this integration.
+
+## Helix input
+
+- accepts_input, crates/ui-egui/src/keys/helix.rs:567, accepts the focused document canvas inside its native window scope while blocking popups and modals.
+  - Uses: overlay::top, overlay::entry, CanvasState::focused.
+  - Used by: filter_raw_events, raw_events.
+- filter_events, crates/ui-egui/src/keys/helix.rs:578, filters modal events and records consumed text to suppress its routed editor copy.
+  - Uses: event, after_event, State.filtered_text.
+  - Used by: filter_raw_events, raw_events, keyboard regression tests.
+- raw_events, crates/ui-egui/src/keys/helix.rs:625, handles native child-window input and clears text suppression when the early hook already ran.
+  - Uses: accepts_input, filter_events, State.filtered_text.
+  - Used by: WordApp::window_ui.
+- take_filtered_text, crates/ui-egui/src/keys/helix.rs:639, consumes a routed copy of text already handled by the fallback filter.
+  - Uses: State.filtered_text.
+  - Used by: page_input.
+- page_input, crates/ui-egui/src/keys/canvas.rs:37, drops consumed Helix text before Insert-mode typing can see a command letter.
+  - Uses: take_filtered_text, cancel, before_insert_input.
+  - Used by: run_page_tool.
+- fallback_page_input_guard_prevents_normal_mode_mutations_without_raw_hook, crates/ui-egui/src/keys/helix/tests.rs:845, checks movement and committed-text ordering without the early hook.
+  - Uses: runtime_harness, Harness::step.
+  - Used by: keyboard regression tests.
+- helix_movements_and_insert_work_in_native_document_windows, crates/ui-egui/src/windows/tests.rs:1307, checks movement, arrows, Insert and Escape in child document windows.
+  - Uses: Rig::new, Rig::windowless, Kit::send.
+  - Used by: native window regression tests.

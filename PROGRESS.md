@@ -8,3 +8,4 @@ Format: one line per completed task, newest last, at most twenty words.
 - Merged upstream main and Navigation search Enter/Escape handling into custom.
 - Mardok import and parse skip saving DesignCraft files when DesignCraft output is deselected.
 - Merged upstream main into custom, preserving Helix navigation, Mardok dependencies, startup preferences, and custom rendering patches.
+- Restored Helix navigation in native document windows and prevented command letters leaking into Insert mode.
