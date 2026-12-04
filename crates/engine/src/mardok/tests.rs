@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use mardok_core::format::{InputFormat, OutputFormat};
+use mardok_parser::designcraft::export::ExportFormat;
 use serde_json::json;
 
 use super::{State, process};
@@ -231,6 +232,26 @@ fn importing_prepares_every_supported_input_without_an_open_document() {
     assert!(session.mardok.input.is_none());
     session.run("mardok.settings", &json!({"formats": []})).unwrap();
     assert!(session.why_disabled("mardok.import").is_some());
+}
+
+#[test]
+fn deselecting_designcraft_and_pdf_exports_only_selected_formats() {
+    let scratch = Scratch::new();
+    let input = scratch.0.join("10125.json");
+    std::fs::write(&input, "{}").unwrap();
+    let mut session = Session::new(wordcraft_doc::Document::new());
+    session.run("mardok.settings", &json!({"journal": "reus", "formats": ["json", "html", "scielo-xml", "scielo-markup", "idml", "epub"]})).unwrap();
+    let process::Task::Parse { formats, .. } = process::prepare_task(&session, "import", Some(&input)).unwrap() else {
+        panic!("expected parse task");
+    };
+    let plan = process::output_plan(&formats);
+    assert!(!plan.keep_designcraft);
+    assert_eq!(plan.direct, vec![OutputFormat::JSON, OutputFormat::HTML, OutputFormat::SciELOXML, OutputFormat::SciELOMarkup]);
+    assert_eq!(plan.exports, vec![ExportFormat::Idml, ExportFormat::Epub]);
+
+    let with_designcraft = process::output_plan(&[OutputFormat::DesignCraft, OutputFormat::PDF]);
+    assert!(with_designcraft.keep_designcraft);
+    assert_eq!(with_designcraft.exports, vec![ExportFormat::Pdf]);
 }
 
 #[test]

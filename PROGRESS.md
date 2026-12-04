@@ -6,3 +6,4 @@ Format: one line per completed task, newest last, at most twenty words.
 - Web Layout defers raster work and reuses Helix and Spotlight overlays while preserving native wheel distance.
 - Fixed Web Layout canvas jitter on edits, styles, and scroll by skipping base rasters and keeping stand-in tiles.
 - Merged upstream main and Navigation search Enter/Escape handling into custom.
+- Mardok import and parse skip saving DesignCraft files when DesignCraft output is deselected.

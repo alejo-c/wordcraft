@@ -298,6 +298,23 @@ mod tests {
     }
 
     #[test]
+    fn deselecting_designcraft_and_pdf_in_the_ribbon_updates_selected_formats() {
+        let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+        app.run("ui.tab", json!({"tab": "Mardok"})).unwrap();
+        let mut harness = crate::test_harness::builder().with_size(egui::vec2(1600.0, 1000.0)).build_eframe(|_| app);
+        harness.run_steps(4);
+        harness.get_by_role_and_label(Role::CheckBox, "DesignCraft").click();
+        harness.run_steps(4);
+        harness.get_by_role_and_label(Role::CheckBox, "PDF").click();
+        harness.run_steps(4);
+        let formats = &harness.state().session.mardok.settings.formats;
+        assert!(!formats.iter().any(|f| f == "designcraft"));
+        assert!(!formats.iter().any(|f| f == "pdf"));
+        assert!(formats.iter().any(|f| f == "idml"));
+        assert!(formats.iter().any(|f| f == "epub"));
+    }
+
+    #[test]
     fn journal_select_lists_discovered_acronyms_and_updates_settings_from_keyboard() {
         let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default());
         app.session.mardok.set_journals(vec!["alpha".into(), "reus".into()]);

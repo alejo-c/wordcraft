@@ -13,7 +13,7 @@ Status: 2026-11-30. Import Article selects any input supported by the linked Mar
 - Validation and output discovery follow the imported article until Parse Article selects the current document again. Standalone XML validation preserves this imported article context.
 - Native automation calls mardok.import with path and optional wait=true; browser and confined automation retain the existing refusal.
 - Supported outputs: JSON, HTML, SciELO XML, SciELO Markup, DesignCraft, PDF, IDML and EPUB.
-- When multiple DesignCraft-backed outputs (`designcraft`, `pdf`, `idml`, `epub`) are selected together, `save_designcraft` runs once and the requested exports run in parallel alongside direct writers via `rayon::join`.
+- When DesignCraft-backed outputs (`designcraft`, `pdf`, `idml`, `epub`) are selected, `export_formats` builds the DesignCraft package once and runs requested exports in parallel alongside direct writers via `rayon::join`. When `designcraft` is deselected, `pdf`/`idml`/`epub` use a temporary DesignCraft package that is deleted after export without writing `<id>.designcraft` to the output directory.
 - Semantic validation loads article JSON through `mardok_parser::parse_from(..., InputFormat::JSON)` and runs `mardok_validator::Validator` in-process.
 - References validation reads the `references` array from article JSON in memory and runs `mardok_validator::ReferenceValidator` directly without writing temporary files.
 - Structure validation runs `mardok_validator::sps::validate::validate` in parallel across matching XML files (including translations).
@@ -59,6 +59,7 @@ Status: 2026-11-30. Import Article selects any input supported by the linked Mar
 ## Revision history
 
 - 2026-11-30: Added local article import for every implemented Mardok input format and retained its validation context.
+- 2026-12-04: Avoided saving DesignCraft files in the output directory when exporting PDF, IDML or EPUB with DesignCraft deselected.
 
 ## Verification results
 

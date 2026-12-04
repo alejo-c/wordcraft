@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 use std::thread::JoinHandle;
 
 use mardok_core::format::{InputFormat, OutputFormat};
-use mardok_parser::designcraft::export::{ExportFormat, export_packages};
+use mardok_parser::designcraft::export::{ExportFormat, export_formats};
 use mardok_validator::sps::validate::{Report as SpsReport, ValidateOptions};
 use mardok_validator::{MessageType, ReferenceValidator, Validator};
 use rayon::prelude::{IntoParallelRefIterator, ParallelIterator};
@@ -314,43 +314,42 @@ fn run_parse(input: &Path, input_format: InputFormat, journal: &str, formats: &[
     }
 }
 
-fn write_outputs(article: &mardok_core::article::Article, formats: &[OutputFormat]) -> Result<(), String> {
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct OutputPlan {
+    pub(super) direct: Vec<OutputFormat>,
+    pub(super) exports: Vec<ExportFormat>,
+    pub(super) keep_designcraft: bool,
+}
+
+pub(super) fn output_plan(formats: &[OutputFormat]) -> OutputPlan {
     let mut direct = Vec::new();
     let mut exports = Vec::new();
-    let mut wants_designcraft = false;
+    let mut keep_designcraft = false;
     for &format in formats {
         match format {
-            OutputFormat::DesignCraft => wants_designcraft = true,
-            OutputFormat::PDF => {
-                wants_designcraft = true;
-                exports.push(ExportFormat::Pdf);
-            }
-            OutputFormat::IDML => {
-                wants_designcraft = true;
-                exports.push(ExportFormat::Idml);
-            }
-            OutputFormat::EPUB => {
-                wants_designcraft = true;
-                exports.push(ExportFormat::Epub);
-            }
+            OutputFormat::DesignCraft => keep_designcraft = true,
+            OutputFormat::PDF => exports.push(ExportFormat::Pdf),
+            OutputFormat::IDML => exports.push(ExportFormat::Idml),
+            OutputFormat::EPUB => exports.push(ExportFormat::Epub),
             other => direct.push(other),
         }
     }
+    OutputPlan { direct, exports, keep_designcraft }
+}
+
+fn write_outputs(article: &mardok_core::article::Article, formats: &[OutputFormat]) -> Result<(), String> {
+    let plan = output_plan(formats);
     let run_direct = || -> Result<(), String> {
-        for format in direct {
+        for format in plan.direct {
             mardok_parser::parse_to(article, format).map_err(|e| format!("{e:#}"))?;
         }
         Ok(())
     };
     let run_layout = || -> Result<(), String> {
-        if !wants_designcraft {
+        if !plan.keep_designcraft && plan.exports.is_empty() {
             return Ok(());
         }
-        let packages = mardok_parser::designcraft::save_designcraft(article).map_err(|e| format!("{e:#}"))?;
-        if !exports.is_empty() {
-            exports.par_iter().try_for_each(|format| export_packages(&packages, *format)).map_err(|e| format!("{e:#}"))?;
-        }
-        Ok(())
+        export_formats(article, &plan.exports, plan.keep_designcraft).map_err(|e| format!("{e:#}"))
     };
     let (direct_res, layout_res) = rayon::join(run_direct, run_layout);
     direct_res?;
