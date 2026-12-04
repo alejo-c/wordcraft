@@ -7,3 +7,4 @@ Format: one line per completed task, newest last, at most twenty words.
 - Fixed Web Layout canvas jitter on edits, styles, and scroll by skipping base rasters and keeping stand-in tiles.
 - Merged upstream main and Navigation search Enter/Escape handling into custom.
 - Mardok import and parse skip saving DesignCraft files when DesignCraft output is deselected.
+- Merged upstream main into custom, preserving Helix navigation, Mardok dependencies, startup preferences, and custom rendering patches.

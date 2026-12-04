@@ -12,6 +12,16 @@
 
 ## Deferred / low priority
 
+- Make Mardok's native integration tests compatible with the upstream WebAssembly test-compilation gate without reducing native coverage.
+  - xtask now checks engine test targets for wasm32-unknown-unknown; crates/engine/src/mardok/tests.rs imports native-only mardok_core, mardok_parser and process.
+  - The WebAssembly library check passes; the added test-target check fails. Log: /tmp/wordcraft-merge-wasm.log.
+
+- Investigate engine verification failures reproduced on upstream main at 3f33f90f.
+  - cmd::packs::tests::swiss_german_and_portugal_portuguese_keep_their_languages_rules fails German hyphenation for Zusammenarbeit.
+  - tests::page_down_and_up_move_by_a_page_in_the_continuous_views disagrees with Print Layout in Draft.
+  - tests::page_down_and_up_never_stay_on_a_line_in_the_continuous_views stops moving backward in Draft.
+  - Operator full CI log: /tmp/wordcraft-merge-ci.log; main baseline logs: /tmp/wordcraft-merge-main-page-tests.log and /tmp/wordcraft-merge-main-proofing-test.log.
+
 - Investigate UI verification failures outside the scrolling change.
   - app::fonts::tests::interface_symbols_have_glyphs reports missing interface glyphs.
   - backstage::tests::about_stays_at_the_bottom_of_a_side_menu_that_fits assumes this branch has no community link.
