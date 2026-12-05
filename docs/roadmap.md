@@ -1,5 +1,7 @@
 # WordCraft roadmap: milestones and what's next
 
+Status: 2026-12-05. Helix Normal and Select prioritize modal shortcuts, while native fallback and Insert shortcuts remain available. Leaving Insert preserves the caret position. Interactive acceptance remains pending.
+
 Status: 2026-12-03. Web Layout retains visible 1:1 stand-in tiles across rerenders, prefetches adjacent rows, and skips PageView base rasters. Native acceptance remains for operator verification.
 
 Status: 2026-12-02. Web Layout uses deferred raster jobs and cached custom overlays. Native responsiveness remains for operator verification.
@@ -38,7 +40,7 @@ Open PRs: 1,535 as of 2026-11-28 (`gh api search/issues` with `repo:storytold/wo
 - Verify the optional editing mode interactively on the desktop and web after automated checks.
 - Verify native XDG keymaps, Insert-mode prefixes and clipboard mappings with the user's Helix configuration.
 - Verify view alignment, caret shape after clicking, relative Layout line numbers and active-line shading.
-- 2026-11-18 revision: verify that Ctrl+F and Ctrl+E page and scroll in Normal and use native shortcuts in Insert.
+- 2026-12-05 revision: verify Helix shortcut priority in Normal and Select, native fallback and Insert shortcuts, Slash Find, and unchanged caret position when leaving Insert.
 - Re-run the full quality gate once main's existing layout, proofing and ODT test failures are resolved.
 - 2026-11-21 verification: formatting and Clippy passed; Swiss German/Portuguese language rules and moved ODT frame page-anchor tests failed. Later gates were skipped.
 
@@ -94,6 +96,7 @@ languages, screen-reader access, ecosystem decisions (VBA, add-ins, cloud), an i
 
 ## Revision history
 
+- 2026-12-05: Reserve Helix shortcuts before native child-window dispatch and preserve the caret position when leaving Insert; interactive acceptance pending.
 - 2026-12-03: Prevent Web Layout canvas jitter on edits, paragraph style changes, and scrolling by skipping PageView base rasters and keeping 1:1 stand-in tiles; native acceptance pending.
 - 2026-12-02: Restore deferred Web Layout rendering while retaining Helix, relative line numbers, and Spotlight; native acceptance pending.
 

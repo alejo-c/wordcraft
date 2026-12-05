@@ -1304,6 +1304,91 @@ fn windowless_root_draws_every_document_in_a_child_and_closes_exactly_the_reques
 }
 
 #[test]
+fn helix_shortcuts_take_priority_in_native_document_windows() {
+    for windowless in [false, true] {
+        let mut rig = if windowless { Rig::windowless() } else { Rig::new() };
+        let host = craft::ui::runtime::windows::WindowHost::of(&rig.ctx());
+        host.keep_access_tree();
+        let mut a = app("Root document");
+        rig.frames(&mut a, 2);
+        if !windowless {
+            a.run("file.new", json!({})).unwrap();
+        }
+        a.run("text.insert", json!({"text": "One\nTwo\nThree"})).unwrap();
+        a.run("caret.docStart", json!({})).unwrap();
+        a.helix_config = Some(
+            "[keys.normal]\nC-h = 'move_char_right'\nC-e = 'no_op'\nspace = { C-b = 'move_char_right' }\n[keys.select]\nC-h = 'extend_char_right'\nC-e = 'no_op'\nspace = { C-b = 'extend_char_right' }\n[keys.insert]\nC-f = 'page_down'"
+                .parse()
+                .unwrap(),
+        );
+        a.run("ui.helix", json!({"value": true})).unwrap();
+        a.canvas.focus_page(&rig.ctx());
+        rig.frames(&mut a, 3);
+        let viewport = a.active_viewport();
+        assert_ne!(viewport, ViewportId::ROOT);
+        rig.focus(viewport);
+        rig.frames(&mut a, 2);
+        let ctrl = egui::Modifiers::CTRL | if cfg!(target_os = "macos") { egui::Modifiers::NONE } else { egui::Modifiers::COMMAND };
+        let tap = |rig: &mut Rig, a: &mut WordApp, key, modifiers, typed: Option<&str>| {
+            let mut events = vec![egui::Event::Key { key, physical_key: Some(key), pressed: true, repeat: false, modifiers }];
+            if let Some(typed) = typed {
+                events.push(egui::Event::Text(typed.into()));
+            }
+            events.push(egui::Event::Key { key, physical_key: Some(key), pressed: false, repeat: false, modifiers });
+            rig.kit.send(viewport, events);
+            rig.frames(a, 3);
+        };
+        for mode in ["normal", "select"] {
+            a.run("caret.docStart", json!({})).unwrap();
+            a.run("ui.helixMode", json!({"mode": mode})).unwrap();
+            rig.frames(&mut a, 2);
+            let before = a.session.sel.clone();
+            tap(&mut rig, &mut a, egui::Key::F, ctrl, None);
+            assert!(!a.session.view.nav_pane, "Ctrl+F must belong to Helix in {mode}");
+            assert!(a.dialog_host.is_empty(), "Ctrl+F must not open Find in {mode}");
+            assert_ne!(a.session.sel, before, "Ctrl+F must move in {mode}");
+            a.run("caret.docStart", json!({})).unwrap();
+            a.run("ui.helixMode", json!({"mode": mode})).unwrap();
+            rig.frames(&mut a, 2);
+            let before = a.session.sel.clone();
+            tap(&mut rig, &mut a, egui::Key::H, ctrl, None);
+            assert!(a.dialog_host.is_empty(), "the configured binding must beat Replace in {mode}");
+            assert_ne!(a.session.sel, before);
+            let before = a.session.sel.clone();
+            tap(&mut rig, &mut a, egui::Key::E, ctrl, None);
+            assert_eq!(a.session.sel, before, "no_op must suppress both default layers in {mode}");
+            let p = a.session.doc.para_at(&a.session.sel.focus).unwrap();
+            assert_ne!(p.props.align, Some(wordcraft_doc::props::Align::Center));
+            tap(&mut rig, &mut a, egui::Key::Space, egui::Modifiers::NONE, Some(" "));
+            tap(&mut rig, &mut a, egui::Key::B, ctrl, None);
+            assert_ne!(a.session.sel, before, "configured prefixes must beat native shortcuts in {mode}");
+            let native = egui::Modifiers::COMMAND | if cfg!(target_os = "macos") { egui::Modifiers::MAC_CMD } else { egui::Modifiers::CTRL };
+            tap(&mut rig, &mut a, egui::Key::L, native, None);
+            let p = a.session.doc.para_at(&a.session.sel.focus).unwrap();
+            assert_eq!(p.props.align, Some(wordcraft_doc::props::Align::Left));
+        }
+        a.run("ui.helixMode", json!({"mode": "normal"})).unwrap();
+        rig.frames(&mut a, 2);
+        tap(&mut rig, &mut a, egui::Key::Slash, egui::Modifiers::NONE, Some("/"));
+        assert!(a.session.view.nav_pane || !a.dialog_host.is_empty());
+        let tree = host.access_tree_view(viewport).unwrap();
+        assert_eq!(tree.name_of(tree.focused_key()), Some("Search document"));
+        let original = text(&a);
+        tap(&mut rig, &mut a, egui::Key::D, egui::Modifiers::NONE, Some("d"));
+        assert_eq!(text(&a), original, "the search field must retain its typing");
+        tap(&mut rig, &mut a, egui::Key::Escape, egui::Modifiers::NONE, None);
+        a.run("ui.helixMode", json!({"mode": "insert"})).unwrap();
+        a.canvas.focus_page(&rig.ctx());
+        rig.frames(&mut a, 2);
+        let native = egui::Modifiers::COMMAND | if cfg!(target_os = "macos") { egui::Modifiers::MAC_CMD } else { egui::Modifiers::CTRL };
+        tap(&mut rig, &mut a, egui::Key::F, native, None);
+        assert!(a.session.view.nav_pane || !a.dialog_host.is_empty(), "Insert must retain native Find despite the configured Helix binding");
+        let tree = host.access_tree_view(viewport).unwrap();
+        assert_eq!(tree.name_of(tree.focused_key()), Some("Search document"));
+    }
+}
+
+#[test]
 fn helix_movements_and_insert_work_in_native_document_windows() {
     for windowless in [false, true] {
         let mut rig = if windowless { Rig::windowless() } else { Rig::new() };

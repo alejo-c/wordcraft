@@ -100,6 +100,7 @@ Helix printable bindings use committed Text or IME input when egui also supplies
 
 Helix is a local custom integration; upstream issue and PR searches are unnecessary for its fixes. Native document windows may be child viewports, including the first document with a windowless root; root-only raw-input tests do not cover their keyboard path.
 DocumentWindow focus scopes count under OpenFilter::Keys. Helix must permit the document window scope while rejecting popup and modal scopes.
+Native child-window shortcuts match before window_ui; capture conflicting Helix chords only while the document canvas has focus. State-dependent chord claims also redirect menu/palette commands, so use captures for shortcut priority. Normal and Select prioritize Helix bindings; unmatched shortcuts and Insert use native bindings. Leaving Insert preserves the insertion position.
 
 Typing, Enter, Backspace, Tab, lists, AutoCorrect and AutoFormat follow Word's observed behaviour in [`docs/typing-parity.md`](docs/typing-parity.md), pinned by `crates/engine/src/tests/typing.rs` (keys go through the same commands as the keyboard). Change behaviour, doc and tests together; a typing fix lands with a test there. Compare headlessly (`ui_shot`); don't drive GUIs with keystrokes on the shared machine.
 

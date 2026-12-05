@@ -9,3 +9,5 @@ Format: one line per completed task, newest last, at most twenty words.
 - Mardok import and parse skip saving DesignCraft files when DesignCraft output is deselected.
 - Merged upstream main into custom, preserving Helix navigation, Mardok dependencies, startup preferences, and custom rendering patches.
 - Restored Helix navigation in native document windows and prevented command letters leaking into Insert mode.
+- Fixed Helix shortcut priority in Normal and Select while preserving native fallback and Insert shortcuts.
+- Helix mode changes keep the insertion position instead of stepping to the previous character.

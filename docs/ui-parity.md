@@ -1,6 +1,6 @@
 # UI parity with Microsoft Word
 
-Status: 2026-12-04. Helix movement and mode switching pass native child-window regressions. Interactive acceptance remains pending.
+Status: 2026-12-05. Helix Normal and Select prioritize modal shortcuts over native bindings, and leaving Insert preserves the caret position. Interactive acceptance remains pending.
 
 Status: 2026-12-03. Web Layout skips PageView base rasters, retains visible 1:1 stand-in tiles across rerenders, and prefetches adjacent rows. Native acceptance requires operator verification.
 
@@ -19,13 +19,14 @@ Spotlight status, 2026-11-17: WordCraft paragraph-style badges outside the page 
 - Enable Helix modal editing in File > Options > Advanced > Customize. The preference is saved between runs.
 - Native builds read XDG_CONFIG_HOME/helix/config.toml when Helix is first enabled, including a saved enabled preference. With an unset, empty or relative XDG_CONFIG_HOME, HOME/.config/helix/config.toml is used. The file is never changed. Restart to reload, or bind a key to :config-reload.
 - keys.normal, keys.insert and keys.select override supported bindings independently. Commands, command arrays, inline maps and nested tables are supported, including Insert-mode typing sequences such as j = { k = "normal_mode" }. Unmatched Insert prefixes are replayed as typing. Existing default g and Space sequences remain available outside custom entries.
+- In Normal and Select, configured and default Helix bindings take priority over conflicting native shortcuts, including native child windows. Unbound modifier shortcuts use WordCraft bindings. Insert uses native modifier shortcuts even when a conflicting Helix entry is configured.
 - Supported custom actions include character, visual-line, word, long-word, line-boundary, document and page movements; selection extension; modes; insertion, deletion, case, undo, redo, search, scroll and clipboard actions. :w and :q use the normal save and close flows. no_op disables a key.
 - Clipboard-provider none disables Helix copy/paste actions, including default y/d/c/p/P/R and their configured aliases. Native provider names use WordCraft's existing clipboard services and retain rich text where available. Custom command providers, terminal-only providers and unknown providers report unsupported; no process is launched.
 - Shell commands, macros, syntax-node commands, window commands and other unsupported action names report a status message when invoked. Command arrays are checked for unsupported names and unavailable clipboard providers before any action executes. Unrelated editor settings are ignored.
 - The smooth-scroll plugin's page-up, page-down, half-page-up and half-page-down commands use the same native movements without animation. Other plugin commands, including peek-toggle, remain unsupported and report a status message.
 - Missing files retain the defaults. Invalid, non-UTF-8, non-regular or oversized configuration files retain defaults and report an error. Parsing and keymap nesting, entries and command arrays are bounded. Browser builds do not read the host filesystem.
 - The status bar shows Normal, Insert or Select and any pending count or key sequence. Clicking it returns to Normal.
-- Normal mode starts with a selected character. Movements replace the selection; v enters Select, where movements extend it. Escape returns to Normal.
+- Normal mode starts with a selected character. Movements replace the selection; v enters Select, where movements extend it. Escape returns to Normal. Leaving Insert keeps the caret at the insertion position instead of selecting the previous character.
 - h/j/k/l and arrow keys move by character or visual line. w/b/e and W/B/E move by word or whitespace-delimited word. Counts precede movements.
 - In Normal and Select, zt aligns the caret with the top, zz/zc/zm center it vertically, and zb aligns it with the bottom. The scroll range limits alignment at document boundaries. The caret and selection stay in place.
 - Normal and Select use a block caret, including after a click. Insert uses the text insertion bar.
@@ -42,8 +43,9 @@ Spotlight status, 2026-11-17: WordCraft paragraph-style badges outside the page 
 - u/U undo and redo. Insert-mode changes share an undo checkpoint until Escape; . repeats the last recorded insertion.
 - x extends through paragraphs; X selects paragraph bounds. Semicolon collapses to the cursor; Alt+semicolon reverses the selection; percent selects the story.
 - miw/maw, mis/mas and mip/map select inner/around word, sentence or paragraph objects. Greater/less-than indent or outdent; tilde toggles case; grave accent lowercases.
-- PageUp/PageDown and Normal-mode Ctrl+B/F page. Normal-mode Ctrl+U/D move half a page and Ctrl+Y/E scroll by the line count. In Insert, WordCraft handles modifier shortcuts, including Find and Center Paragraph.
+- PageUp/PageDown and Normal/Select Ctrl+B/F page. Normal/Select Ctrl+U/D move half a page and Ctrl+Y/E scroll by the line count. In Insert, WordCraft handles modifier shortcuts, including Find and Center Paragraph.
 - Slash opens Find; n/N navigate its matches; asterisk searches for the selection. Colon and Space question-mark open WordCraft command search.
+- Validation: native checking, crate Clippy, Helix/native-window regressions and layering passed. Headless caret and Find previews and accessibility focus were inspected. Full CI passed formatting and workspace Clippy, then failed during test compilation with missing output directories. Native/browser acceptance remains pending.
 - Dialog and task-pane text fields retain ordinary text input. Standard editing preferences still apply in Insert mode.
 - The floating selection toolbar stays hidden during modal editing; right-click formatting controls remain available.
 - This implementation uses WordCraft's single selection. Multiple cursors, named registers, syntax objects, surrounds, shell commands, macros and Helix window management are not implemented. Paragraph-based commands operate on document paragraphs.
@@ -60,6 +62,7 @@ Spotlight status, 2026-11-17: WordCraft paragraph-style badges outside the page 
 
 ## Helix revision history
 
+- 2026-12-05: Helix shortcuts precede native child-window dispatch in Normal and Select; native fallback and Insert shortcuts remain available. Leaving Insert preserves the caret position.
 - 2026-12-04: Native document-window scopes permit Helix input; consumed command letters do not leak into Insert. Desktop and browser verification remain pending.
 - 2026-12-03: Retain visible Web Layout stand-in tiles across edits and prefetch adjacent rows so edits, style changes, and scrolls keep tile origins stable.
 - 2026-12-02: Preserve native wheel multipliers with custom features; reuse relative-number coverage across small scrolls.

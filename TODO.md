@@ -2,6 +2,9 @@
 
 ## Pending
 
+- Verify Helix shortcut priority and caret mode changes in the native application and browser.
+  - Check Normal/Select bindings, unbound native shortcuts, Insert shortcuts, and unchanged caret position when leaving Insert.
+
 - Verify Web Layout scrolling responsiveness and canvas stability after rebuilding, with Helix, Spotlight, and relative line numbers enabled.
   - Compare native mouse-wheel behavior with main, check typing and paragraph style changes for zero jitter, and check browser interaction.
   - Automated deferred-rendering, stand-in origin stability, wheel-distance, and overlay-cache regressions passed.
@@ -12,9 +15,15 @@
 
 ## Deferred / low priority
 
+- Investigate control-channel Helix text injection: ui.type with Slash returned success without opening Find in the headless preview.
+  - Native raw Slash input passes its shortcut regression; the preview panel required engine.execute edit.find.
+  - Logs: /tmp/wordcraft-helix-priority-review.log and /tmp/wordcraft-helix-priority-review-final.log.
+
 - Diagnose the workspace test-build termination and rerun full CI.
   - Helix validation passed formatting and workspace Clippy, then cargo xtask ci terminated during test compilation with exit 143.
   - The cause is unknown. Log: /tmp/wordcraft-helix-ci-final.log.
+  - Latest CI passed formatting and workspace Clippy, then failed during test compilation with missing output directories across workspace crates.
+  - Latest log: /tmp/wordcraft-helix-priority-ci.log. Targeted checking, Clippy, Helix/native-window tests and layering passed after restarting Cargo without deleting caches.
 
 - Make Mardok's native integration tests compatible with the upstream WebAssembly test-compilation gate without reducing native coverage.
   - xtask now checks engine test targets for wasm32-unknown-unknown; crates/engine/src/mardok/tests.rs imports native-only mardok_core, mardok_parser and process.
@@ -42,6 +51,8 @@
 
 ## Test commands
 
+- cargo test --locked -p wordcraft-ui-egui --lib keys::helix
+- cargo test --locked -p wordcraft-ui-egui --lib windows::tests::helix
 - cargo check -p wordcraft-engine -p wordcraft-ui-egui
 - cargo test -p wordcraft-engine
 - cargo test -p wordcraft-ui-egui

@@ -349,13 +349,13 @@ fn normal_insert_select_and_escape_do_not_type_command_keys() {
     frame(&mut a, vec![press(Key::I, Modifiers::NONE), Event::Text("i".into()), Event::Text("Z".into())]);
     assert_eq!(body(&a), "aZbcd");
     frame(&mut a, vec![press(Key::Escape, Modifiers::NONE)]);
-    assert_eq!(a.session.selected_text(), "Z");
+    assert_eq!(a.session.selected_text(), "b");
     text(&mut a, "vl");
     assert_eq!(a.canvas.helix.mode.name(), "select");
-    assert_eq!(a.session.selected_text(), "Zb");
+    assert_eq!(a.session.selected_text(), "bc");
     frame(&mut a, vec![press(Key::Escape, Modifiers::NONE)]);
     assert_eq!(a.canvas.helix.mode.name(), "normal");
-    assert_eq!(a.session.selected_text(), "Zb");
+    assert_eq!(a.session.selected_text(), "bc");
     assert_eq!(body(&a), "aZbcd");
 }
 
@@ -616,7 +616,7 @@ fn dot_repeats_the_whole_insert_and_keeps_each_repetition_undoable() {
     frame(&mut a, vec![press(Key::Escape, Modifiers::NONE)]);
     assert_eq!(body(&a), "aXYbc");
     text(&mut a, ".");
-    assert_eq!(body(&a), "aXYXYbc");
+    assert_eq!(body(&a), "aXYbXYc");
     text(&mut a, "u");
     assert_eq!(body(&a), "aXYbc");
     text(&mut a, "u");
@@ -663,7 +663,7 @@ fn input_method_commits_follow_modal_bindings_before_insert_mode() {
     frame(&mut a, vec![Event::Ime(egui::ImeEvent::Commit("Z".into()))]);
     assert_eq!(body(&a), "aZbcd");
     frame(&mut a, vec![press(Key::Escape, Modifiers::NONE)]);
-    assert_eq!(a.session.selected_text(), "Z");
+    assert_eq!(a.session.selected_text(), "b");
 }
 
 fn runtime_harness(text: &str) -> egui_kittest::Harness<'static, WordApp> {
@@ -803,6 +803,7 @@ fn full_runtime_normal_mode_suppresses_editing_keys_and_ime_deletions() {
 #[test]
 fn full_runtime_insert_typing_escape_and_native_shortcuts_work() {
     let mut h = runtime_harness("Hello\nWorld");
+    let native = Modifiers::COMMAND | if cfg!(target_os = "macos") { Modifiers::MAC_CMD } else { Modifiers::CTRL };
     runtime_batch(
         &mut h,
         vec![
@@ -810,19 +811,13 @@ fn full_runtime_insert_typing_escape_and_native_shortcuts_work() {
             Event::Text("i".into()),
             Event::Key { key: Key::Z, physical_key: Some(Key::Z), pressed: true, repeat: false, modifiers: Modifiers::NONE },
             Event::Text("Z".into()),
+            Event::Key { key: Key::E, physical_key: Some(Key::E), pressed: true, repeat: false, modifiers: native },
+            Event::Key { key: Key::E, physical_key: Some(Key::E), pressed: false, repeat: false, modifiers: native },
         ],
     );
     assert_eq!(h.state().canvas.helix.mode, Mode::Insert);
     assert_eq!(body(h.state()), "ZHello\nWorld");
 
-    let native = Modifiers::COMMAND | if cfg!(target_os = "macos") { Modifiers::MAC_CMD } else { Modifiers::CTRL };
-    runtime_batch(
-        &mut h,
-        vec![
-            Event::Key { key: Key::E, physical_key: Some(Key::E), pressed: true, repeat: false, modifiers: native },
-            Event::Key { key: Key::E, physical_key: Some(Key::E), pressed: false, repeat: false, modifiers: native },
-        ],
-    );
     crate::test_harness::frame(&mut h);
     let p = h.state().session.doc.para_at(&h.state().session.sel.focus).unwrap();
     assert_eq!(p.props.align, Some(wordcraft_doc::props::Align::Center));

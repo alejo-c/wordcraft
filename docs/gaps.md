@@ -1,6 +1,6 @@
 # Where WordCraft falls short of Word
 
-Status: 2026-12-04. Local Helix navigation regression has native child-window coverage; interactive acceptance remains pending. Ranked Word gaps are unchanged.
+Status: 2026-12-05. Local Helix shortcut priority covers Normal and Select, and leaving Insert preserves the caret position. Interactive acceptance remains pending. Ranked Word gaps are unchanged.
 
 Status: 2026-12-03. Web Layout skips PageView base rasters and retains visible 1:1 stand-in tiles across edits to prevent canvas jitter. Native acceptance remains pending.
 
@@ -23,6 +23,7 @@ Helix status: 2026-11-23. Smooth-scroll plugin bindings use native page movement
 - 2026-11-18 revision: relative labels use Layout line numbering. Insert uses native WordCraft modifier shortcuts.
 - 2026-11-23 revision: smooth-scroll plugin bindings use native page movements; peek and other plugin commands remain unsupported.
 - 2026-12-04 revision: restore native child-window Helix movement and prevent mode-command letters from typing after entering Insert.
+- 2026-12-05 revision: reserve conflicting Helix shortcuts before native child-window dispatch, retain native fallback and Insert shortcuts, and stop moving backward when leaving Insert.
 
 ## Word gap assessment
 

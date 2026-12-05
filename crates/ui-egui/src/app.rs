@@ -476,5 +476,8 @@ impl WordApp {
         }
         // The synthetic step this frame took is done even when drawing ended early.
         self.control_ui(&ctx);
+        if !moved(self) {
+            crate::keys::helix::claim_shortcuts(self, &ctx);
+        }
     }
 }

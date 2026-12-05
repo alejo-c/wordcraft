@@ -65,6 +65,9 @@ pub(crate) struct State {
     drop_text: bool,
     raw_filtered: bool,
     filtered_text: VecDeque<String>,
+    shortcut_keymap: Option<std::sync::Arc<craft::keymap::Keymap>>,
+    shortcut_chords: Vec<craft::keymap::Chord>,
+    claimed_shortcuts: Vec<craft::keymap::Chord>,
     document: Option<u64>,
     last_find: Option<(String, bool, bool)>,
     insert_start: usize,
@@ -160,7 +163,7 @@ fn set_mode(app: &mut WordApp, mode: Mode) -> Result<(), String> {
             if !insertion.overflow {
                 app.canvas.helix.last_insert = Some(insertion.clone());
             }
-            app.run("select.helixCursor", json!({"previous": true}))?;
+            app.run("select.helixCursor", json!({}))?;
         } else if app.session.sel.is_collapsed() {
             app.run("select.helixCursor", json!({}))?;
         }
@@ -502,9 +505,6 @@ fn key(app: &mut WordApp, key: Key, m: Modifiers, text_follows: bool) -> Result<
         return Ok(false);
     }
     if m.ctrl && !m.alt && !m.shift {
-        if app.canvas.helix.mode != Mode::Normal {
-            return Ok(false);
-        }
         let name = match key {
             Key::B => "pageUp",
             Key::F => "pageDown",
@@ -574,6 +574,58 @@ fn accepts_input(app: &WordApp, ctx: &egui::Context) -> bool {
         && app.canvas.focused(ctx)
 }
 
+fn owns_shortcut(app: &WordApp, key: Key, m: Modifiers) -> bool {
+    if app.canvas.helix.mode == Mode::Insert {
+        return false;
+    }
+    if !(m.ctrl || m.alt || m.mac_cmd || m.command) && config::printable_key(key, m.shift).is_some() {
+        return false;
+    }
+    if let Some(name) = config::event_key(key, m)
+        && let Some(config) = &app.helix_config
+        && (app.canvas.helix.pending.is_none() || !app.canvas.helix.custom_prefix.is_empty())
+    {
+        let mut sequence = app.canvas.helix.custom_prefix.clone();
+        sequence.push(name.clone());
+        if config.binding(app.canvas.helix.mode, &sequence).is_some() || config.binding(app.canvas.helix.mode, &[name]).is_some() {
+            return true;
+        }
+    }
+    if m.mac_cmd || (m.command && !m.ctrl) {
+        return false;
+    }
+    (m.ctrl && !m.alt && !m.shift && matches!(key, Key::B | Key::F | Key::U | Key::D | Key::E | Key::Y))
+        || (m.alt && matches!(key, Key::Semicolon | Key::D | Key::C | Key::Period))
+}
+
+pub(crate) fn claim_shortcuts(app: &mut WordApp, ctx: &egui::Context) {
+    app.canvas.helix.claimed_shortcuts.clear();
+    if !accepts_input(app, ctx) {
+        return;
+    }
+    let Some(owner) = app.canvas.shown.canvas else { return };
+    let Some(keymap) = craft::ui::runtime::commands::keymap(ctx) else { return };
+    if app.canvas.helix.shortcut_keymap.as_ref().is_none_or(|previous| !std::sync::Arc::ptr_eq(previous, &keymap)) {
+        let mut chords = Vec::new();
+        for command in keymap.catalog() {
+            for binding in keymap.bindings(&command.command) {
+                let chord = binding.trigger.chord.effective(keymap.platform());
+                if !chords.contains(&chord) {
+                    chords.push(chord);
+                }
+            }
+        }
+        app.canvas.helix.shortcut_chords = chords;
+        app.canvas.helix.shortcut_keymap = Some(keymap.clone());
+    }
+    for &chord in &app.canvas.helix.shortcut_chords {
+        if owns_shortcut(app, chord.key.to_egui(), chord.mods.to_egui(keymap.platform())) {
+            craft::ui::runtime::keys::capture(ctx, owner, chord);
+            app.canvas.helix.claimed_shortcuts.push(chord);
+        }
+    }
+}
+
 /// Applies Helix's raw keyboard events and returns the ones the rest of the app still sees.
 pub(super) fn filter_events(app: &mut WordApp, events: &[Event]) -> Vec<Event> {
     app.canvas.helix.filtered_text.clear();
@@ -627,6 +679,27 @@ pub(crate) fn raw_events(app: &mut WordApp, ctx: &egui::Context) {
     if !app.ui.helix_editing {
         app.canvas.helix.raw_filtered = false;
         return;
+    }
+    if accepts_input(app, ctx)
+        && let Some(owner) = app.canvas.shown.canvas
+        && let Some(keymap) = app.canvas.helix.shortcut_keymap.clone()
+    {
+        for chord in app.canvas.helix.claimed_shortcuts.clone() {
+            if craft::ui::runtime::keys::take_claimed(ctx, owner, chord) {
+                let key_event = Event::Key {
+                    key: chord.key.to_egui(),
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: chord.mods.to_egui(keymap.platform()),
+                };
+                if event(app, &key_event, false) {
+                    after_event(app);
+                } else if let Some(command) = keymap.holder(&chord) {
+                    craft::ui::runtime::commands::fire(ctx, command, craft::ui::runtime::commands::FireSource::Key);
+                }
+            }
+        }
     }
     if std::mem::take(&mut app.canvas.helix.raw_filtered) || !accepts_input(app, ctx) {
         return;
