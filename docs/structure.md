@@ -174,6 +174,7 @@
 │   │   ├── caret.md
 │   │   ├── find-replace.md
 │   │   ├── index.md
+│   │   ├── mardok.md
 │   │   └── scrolling.md
 │   ├── mardok.md
 │   ├── mcp.md

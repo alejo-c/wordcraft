@@ -49,11 +49,6 @@ craft-font-store = { workspace = true }
 craft-font-catalog = { workspace = true }
 # The local time zone's offset for Insert ▸ Date & Time and date fields (#1707); the web asks the browser's Date.
 chrono = { workspace = true, features = ["clock"] }
-# Mardok article parsing and validation libraries (in-process, native only).
-mardok-core = { workspace = true }
-mardok-parser = { workspace = true }
-mardok-validator = { workspace = true }
-rayon = { workspace = true }
 
 [target.'cfg(all(unix, not(target_os = "macos"), not(target_arch = "wasm32")))'.dependencies]
 # Speech Dispatcher's wire framing for Read Aloud (speech/ssip.rs).

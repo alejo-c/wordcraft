@@ -2,6 +2,8 @@
 
 ## Pending
 
+- Install the updated Mardok CLI with scripts/install in ../../mardok, then verify import, selected exports, validation and Logs in WordCraft.
+
 - Verify Helix shortcut priority and caret mode changes in the native application and browser.
   - Check Normal/Select bindings, unbound native shortcuts, Insert shortcuts, and unchanged caret position when leaving Insert.
 
@@ -24,17 +26,15 @@
   - The cause is unknown. Log: /tmp/wordcraft-helix-ci-final.log.
   - Latest CI passed formatting and workspace Clippy, then failed during test compilation with missing output directories across workspace crates.
   - Latest log: /tmp/wordcraft-helix-priority-ci.log. Targeted checking, Clippy, Helix/native-window tests and layering passed after restarting Cargo without deleting caches.
-
-- Make Mardok's native integration tests compatible with the upstream WebAssembly test-compilation gate without reducing native coverage.
-  - xtask now checks engine test targets for wasm32-unknown-unknown; crates/engine/src/mardok/tests.rs imports native-only mardok_core, mardok_parser and process.
-  - The WebAssembly library check passes; the added test-target check fails. Log: /tmp/wordcraft-merge-wasm.log.
-  - Reproduced during Helix validation: libraries pass; engine tests still fail on native-only Mardok imports. Log: /tmp/wordcraft-helix-wasm.log.
+  - Mardok migration CI passed formatting and workspace Clippy, then sandbox-denied sockets stopped control tests. Log: /tmp/wordcraft-mardok-ci-final.log.
+  - Targeted control and speech socket tests passed outside the sandbox. Logs: /tmp/wordcraft-mardok-control-tests.log and /tmp/wordcraft-mardok-speech-tests.log.
 
 - Investigate engine verification failures reproduced on upstream main at 3f33f90f.
   - cmd::packs::tests::swiss_german_and_portugal_portuguese_keep_their_languages_rules fails German hyphenation for Zusammenarbeit.
   - tests::page_down_and_up_move_by_a_page_in_the_continuous_views disagrees with Print Layout in Draft.
   - tests::page_down_and_up_never_stay_on_a_line_in_the_continuous_views stops moving backward in Draft.
   - Operator full CI log: /tmp/wordcraft-merge-ci.log; main baseline logs: /tmp/wordcraft-merge-main-page-tests.log and /tmp/wordcraft-merge-main-proofing-test.log.
+  - Mardok migration engine verification reproduced these proofing and continuous-view failures; Mardok regressions passed. Log: /tmp/wordcraft-mardok-engine-tests.log.
 
 - Investigate UI verification failures outside the scrolling change.
   - app::fonts::tests::interface_symbols_have_glyphs reports missing interface glyphs.

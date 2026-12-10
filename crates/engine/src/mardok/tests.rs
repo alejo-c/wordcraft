@@ -1,8 +1,6 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use mardok_core::format::{InputFormat, OutputFormat};
-use mardok_parser::designcraft::export::ExportFormat;
 use serde_json::json;
 
 use super::{State, process};
@@ -14,14 +12,16 @@ impl Scratch {
     fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let path = std::env::temp_dir().join(format!("wordcraft-mardok-test-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
-        std::fs::create_dir(&path).unwrap();
+        let created = std::fs::create_dir(&path);
+        assert!(created.is_ok(), "{created:?}");
         Self(path)
     }
 }
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).unwrap();
+        let removed = std::fs::remove_dir_all(&self.0);
+        assert!(removed.is_ok(), "{removed:?}");
     }
 }
 
@@ -80,16 +80,22 @@ fn invalid_settings_leave_existing_settings_unchanged() {
 
 #[test]
 fn production_environment_uses_production_config_and_output_directories() {
-    assert!(matches!(mardok_core::config::detect_environment(), mardok_core::config::Environment::Production));
-    let journals_dir = process::journals_dir();
-    assert!(journals_dir.ends_with("mardok/journals"), "unexpected journals dir: {}", journals_dir.display());
     let mut state = State::default();
     let input = PathBuf::from("/tmp/1234.docx");
     assert!(state.output_directory(&input).is_none());
     state.settings.journal = "reus".into();
-    let expected = mardok_core::config::get_work_dir("reus", "1234");
-    assert_eq!(state.output_directory(&input), Some(expected.clone()));
-    assert!(!expected.starts_with("resources/journals"), "output directory should use production path: {}", expected.display());
+    match process::paths() {
+        Ok(paths) => {
+            let expected = paths.work_root.join("reus/1234");
+            assert_eq!(state.output_directory(&input), Some(expected.clone()));
+            assert!(!expected.starts_with("resources/journals"), "output directory should use production path: {}", expected.display());
+            assert!(paths.journals_dir.ends_with("mardok/journals"), "unexpected journals dir: {}", paths.journals_dir.display());
+        }
+        Err(error) => {
+            assert!(state.output_directory(&input).is_none());
+            assert!(error.contains("Install Mardok") || error.contains("Update Mardok"), "{error}");
+        }
+    }
 }
 
 #[test]
@@ -123,7 +129,8 @@ fn temp_log_file_is_read_on_demand_and_removed_when_replaced_or_dropped() {
 
 #[test]
 fn reports_keep_semantic_errors_without_duplicating_raw_output() {
-    let report = process::report("semantic", "\u{1b}[31m[ERROR]\u{1b}[0m\tMissing article title\n[WARNING]\tMissing DOI\n[OK]\tReferences checked\n");
+    let log = process::LogFile::write_temp(r#"{"protocol":1,"success":true,"complete":true,"errors":2,"warnings":1}"#).unwrap();
+    let report = process::read_report(log.path()).unwrap();
     assert!(report["errors"].as_u64().unwrap() > 0);
     assert!(report["warnings"].as_u64().unwrap() > 0);
     assert!(report.get("raw").is_none());
@@ -132,25 +139,34 @@ fn reports_keep_semantic_errors_without_duplicating_raw_output() {
 
 #[test]
 fn missing_or_malformed_validation_reports_are_incomplete() {
-    assert_eq!(process::report("structure", "unexpected output")["complete"], false);
-    assert_eq!(process::report("structure", "")["complete"], false);
-    assert_eq!(process::report("structure", r#"{"findings":[42]}"#)["complete"], false);
-    assert_eq!(process::report("semantic", "")["complete"], false);
-    assert_eq!(process::report("references", "")["complete"], false);
-    let failure = process::report("structure", r#"{"file":"1234.xml","error":"Invalid XML"}"#);
-    assert!(failure["errors"].as_u64().unwrap() > 0);
+    for invalid in [
+        "",
+        "unexpected output",
+        r#"{"findings":[42]}"#,
+        r#"{"protocol":2,"success":true,"complete":true,"errors":0,"warnings":0}"#,
+        r#"{"protocol":1,"success":true,"complete":true,"errors":-1,"warnings":0}"#,
+        r#"{"protocol":1,"success":true,"complete":true}"#,
+    ] {
+        let file = process::LogFile::write_temp(invalid).unwrap();
+        assert!(process::read_report(file.path()).is_err(), "{invalid}");
+    }
+    let file = process::LogFile::write_temp(r#"{"protocol":1,"success":false,"complete":false,"error":"Invalid XML"}"#).unwrap();
+    let failure = process::read_report(file.path()).unwrap();
+    assert_eq!(failure["success"], false);
+    assert_eq!(failure["complete"], false);
+    assert_eq!(failure["error"], "Invalid XML");
 }
 
 #[test]
 fn structure_reports_aggregate_counts_across_translations() {
-    let first = json!({"file": "1234.xml", "errors": 1, "warnings": 0, "findings": [
-        {"severity": "error", "code": "SPS-ID", "line": 5, "column": 2, "message": "Missing ID"}
-    ]});
-    let second = json!({"file": "1234-en.xml", "errors": 0, "warnings": 1, "findings": [
-        {"severity": "warning", "code": "SPS-REF", "line": 9, "column": 1, "message": "Missing reference"}
-    ]});
-    let report = process::report("structure", &format!("{first}\n{second}\n"));
+    let file = process::LogFile::write_temp(r#"{"protocol":1,"success":true,"complete":true,"errors":1,"warnings":1}"#).unwrap();
+    let report = process::read_report(file.path()).unwrap();
     assert!(report["errors"].as_u64().unwrap() > 0 && report["warnings"].as_u64().unwrap() > 0);
+    let paths = vec![PathBuf::from("1234.xml"), PathBuf::from("1234-en.xml")];
+    let task = process::Task::Structure { paths: paths.clone() };
+    let mut command = std::process::Command::new("mardok");
+    task.configure(&mut command);
+    assert_eq!(command.get_args().skip(2).collect::<Vec<_>>(), paths.iter().map(|path| path.as_os_str()).collect::<Vec<_>>());
 }
 
 #[test]
@@ -197,11 +213,11 @@ fn parsing_prepares_explicit_library_formats_including_scielo_markup() {
         panic!("expected parse task");
     };
     assert_eq!(prepared, std::fs::canonicalize(&input).unwrap());
-    assert_eq!(input_format, InputFormat::DOCX);
+    assert_eq!(input_format, "docx");
     assert_eq!(journal, "test");
-    assert!(formats.contains(&OutputFormat::SciELOMarkup));
-    assert!(formats.contains(&OutputFormat::SciELOXML));
-    assert!(!formats.contains(&OutputFormat::All));
+    assert!(formats.iter().any(|format| format == "scielo-markup"));
+    assert!(formats.iter().any(|format| format == "scielo-xml"));
+    assert!(!formats.iter().any(|format| format == "all"));
 }
 
 #[test]
@@ -212,11 +228,13 @@ fn importing_prepares_every_supported_input_without_an_open_document() {
     session.run("mardok.settings", &json!({"journal": "test", "formats": ["json"]})).unwrap();
     assert!(session.why_disabled("mardok.import").is_none());
     for (extension, expected) in [
-        ("DOCX", InputFormat::DOCX),
-        ("ODT", InputFormat::ODT),
-        ("JSON", InputFormat::JSON),
-        ("IDML", InputFormat::IDML),
-        ("DesignCraft", InputFormat::DesignCraft),
+        ("DOCX", "docx"),
+        ("ODT", "odt"),
+        ("JSON", "json"),
+        ("IDML", "idml"),
+        ("DesignCraft", "designcraft"),
+        ("ADOC", "asciidoc"),
+        ("AsciiDoc", "asciidoc"),
     ] {
         let input = scratch.0.join(format!("article.{extension}"));
         std::fs::write(&input, "").unwrap();
@@ -241,17 +259,19 @@ fn deselecting_designcraft_and_pdf_exports_only_selected_formats() {
     std::fs::write(&input, "{}").unwrap();
     let mut session = Session::new(wordcraft_doc::Document::new());
     session.run("mardok.settings", &json!({"journal": "reus", "formats": ["json", "html", "scielo-xml", "scielo-markup", "idml", "epub"]})).unwrap();
-    let process::Task::Parse { formats, .. } = process::prepare_task(&session, "import", Some(&input)).unwrap() else {
-        panic!("expected parse task");
-    };
-    let plan = process::output_plan(&formats);
-    assert!(!plan.keep_designcraft);
-    assert_eq!(plan.direct, vec![OutputFormat::JSON, OutputFormat::HTML, OutputFormat::SciELOXML, OutputFormat::SciELOMarkup]);
-    assert_eq!(plan.exports, vec![ExportFormat::Idml, ExportFormat::Epub]);
-
-    let with_designcraft = process::output_plan(&[OutputFormat::DesignCraft, OutputFormat::PDF]);
-    assert!(with_designcraft.keep_designcraft);
-    assert_eq!(with_designcraft.exports, vec![ExportFormat::Pdf]);
+    let task = process::prepare_task(&session, "import", Some(&input)).unwrap();
+    let mut command = std::process::Command::new("mardok");
+    task.configure(&mut command);
+    let args: Vec<_> = command.get_args().collect();
+    let selection = args.windows(2).find(|pair| pair[0] == "--output-formats").unwrap()[1];
+    assert_eq!(selection, "json,html,scielo-xml,scielo-markup,idml,epub");
+    session.run("mardok.settings", &json!({"formats": ["designcraft", "pdf"]})).unwrap();
+    let task = process::prepare_task(&session, "import", Some(&input)).unwrap();
+    let mut command = std::process::Command::new("mardok");
+    task.configure(&mut command);
+    let args: Vec<_> = command.get_args().collect();
+    let selection = args.windows(2).find(|pair| pair[0] == "--output-formats").unwrap()[1];
+    assert_eq!(selection, "designcraft,pdf");
 }
 
 #[test]
@@ -300,7 +320,7 @@ fn imported_article_keeps_the_edited_document_and_targets_its_own_validation_out
 }
 
 #[test]
-fn standalone_xml_validation_runs_in_process_without_journal_or_article_json() {
+fn standalone_xml_validation_runs_without_journal_or_article_json() {
     let scratch = Scratch::new();
     let xml = scratch.0.join("article.XML");
     std::fs::write(&xml, "<article/>").unwrap();
@@ -314,7 +334,7 @@ fn standalone_xml_validation_runs_in_process_without_journal_or_article_json() {
     let result = session.run("mardok.xml", &json!({"path": xml.to_string_lossy(), "wait": true})).unwrap();
     assert_eq!(result["busy"], false);
     assert!(result["log_file"].as_str().is_some_and(|p| PathBuf::from(p).is_file()));
-    if mardok_core::config::get_config_dir_path().join("jats-1.1-schema.toml").is_file() {
+    if process::paths().is_ok_and(|paths| paths.journals_dir.parent().unwrap().join("jats-1.1-schema.toml").is_file()) {
         assert_eq!(result["report"]["complete"], true);
     } else {
         assert_eq!(result["outcome"], "failed");

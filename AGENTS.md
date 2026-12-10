@@ -143,7 +143,8 @@ Before implementing file formats, codecs, protocols or reusable UI components, c
 ## Local Mardok integration
 
 - Mardok integration is a local feature. Read docs/mardok.md for its behavior, source locations and verification commands; upstream issue searches are unnecessary for local integration edits.
-- Use the linked ../../mardok parser to determine supported article inputs. WordCraft's document-opening formats and Mardok's output formats are separate contracts.
+- Mardok runs from PATH through its versioned automation command. Reinstall with scripts/install in ../../mardok after CLI contract changes. WordCraft's opening formats and Mardok's article inputs/outputs are separate contracts.
+- Keep Mardok external so WordCraft builds do not compile its DesignCraft dependencies or share its dependency pins. Do not invoke cargo at runtime.
 ## Local navigation
 - Find and Replace behavior and verification, docs/find-replace-formatting.md; symbol locations, docs/map/find-replace.md
 - Pending local work, TODO.md; existing custom plans, docs/TODO.md; completed work, PROGRESS.md and docs/PROGRESS.md

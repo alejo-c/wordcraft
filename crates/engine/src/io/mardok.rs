@@ -1,15 +1,13 @@
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
+use std::sync::{Mutex, OnceLock};
 use std::thread::JoinHandle;
 
-use mardok_core::format::{InputFormat, OutputFormat};
-use mardok_parser::designcraft::export::{ExportFormat, export_formats};
-use mardok_validator::sps::validate::{Report as SpsReport, ValidateOptions};
-use mardok_validator::{MessageType, ReferenceValidator, Validator};
-use rayon::prelude::{IntoParallelRefIterator, ParallelIterator};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{State, input_format, valid_journal_name};
@@ -17,7 +15,7 @@ use crate::{CmdError, Session};
 
 const MAX_OUTPUT: usize = 4 * 1024 * 1024;
 const MAX_DISPLAY_BYTES: u64 = 256 * 1024;
-const ALL_MESSAGES: [MessageType; 4] = [MessageType::Info, MessageType::Warning, MessageType::Error, MessageType::Ok];
+const MAX_REPORT_BYTES: u64 = 64 * 1024;
 
 pub(super) struct LogFile(PathBuf);
 
@@ -89,7 +87,7 @@ pub(super) struct Job {
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Task {
-    Parse { input: PathBuf, input_format: InputFormat, journal: String, formats: Vec<OutputFormat> },
+    Parse { input: PathBuf, input_format: String, journal: String, formats: Vec<String> },
     Semantic { article_json: PathBuf, journal: String },
     References { article_json: PathBuf, journal: String },
     Structure { paths: Vec<PathBuf> },
@@ -99,12 +97,33 @@ fn failed(error: impl std::fmt::Display) -> CmdError {
     CmdError::Failed(format!("Mardok: {error}"))
 }
 
-pub(super) fn work_directory(journal: &str, stem: &str) -> PathBuf {
-    mardok_core::config::get_work_dir(journal, stem)
+#[derive(Clone, Deserialize)]
+pub(super) struct Paths {
+    pub(super) journals_dir: PathBuf,
+    pub(super) work_root: PathBuf,
 }
 
-pub(super) fn journals_dir() -> PathBuf {
-    mardok_core::config::get_journals_config_dir()
+pub(super) fn paths() -> Result<Paths, String> {
+    if crate::file_access::current().is_some() {
+        return Err("Mardok does not support automation filesystem confinement".into());
+    }
+    static PATHS: OnceLock<Paths> = OnceLock::new();
+    if let Some(paths) = PATHS.get() {
+        return Ok(paths.clone());
+    }
+    let result = invoke(|command| {
+        command.arg("info");
+    });
+    if !result.success {
+        return Err(result.report["error"].as_str().unwrap_or("Mardok path discovery failed").into());
+    }
+    let paths: Paths = serde_json::from_value(result.report).map_err(|e| format!("Invalid Mardok paths: {e}"))?;
+    let _ = PATHS.set(paths.clone());
+    Ok(paths)
+}
+
+pub(super) fn work_directory(journal: &str, stem: &str) -> Option<PathBuf> {
+    Some(paths().ok()?.work_root.join(journal).join(stem))
 }
 
 pub(super) fn list_journals_in(dir: &Path) -> Vec<String> {
@@ -132,36 +151,11 @@ pub(super) fn journals() -> Vec<String> {
     if crate::file_access::current().is_some() {
         return Vec::new();
     }
-    list_journals_in(&journals_dir())
+    paths().map_or_else(|_| Vec::new(), |paths| list_journals_in(&paths.journals_dir))
 }
 
 pub(super) fn read_display_logs(log_file: Option<&LogFile>) -> String {
-    log_file.map_or_else(String::new, |file| file.read_tail(MAX_DISPLAY_BYTES))
-}
-
-fn parse_input_format(path: &Path) -> Option<InputFormat> {
-    match input_format(path)? {
-        "docx" => Some(InputFormat::DOCX),
-        "odt" => Some(InputFormat::ODT),
-        "json" => Some(InputFormat::JSON),
-        "idml" => Some(InputFormat::IDML),
-        "designcraft" => Some(InputFormat::DesignCraft),
-        _ => None,
-    }
-}
-
-fn parse_output_format(name: &str) -> Option<OutputFormat> {
-    match name {
-        "json" => Some(OutputFormat::JSON),
-        "html" => Some(OutputFormat::HTML),
-        "scielo-xml" => Some(OutputFormat::SciELOXML),
-        "scielo-markup" => Some(OutputFormat::SciELOMarkup),
-        "designcraft" => Some(OutputFormat::DesignCraft),
-        "pdf" => Some(OutputFormat::PDF),
-        "idml" => Some(OutputFormat::IDML),
-        "epub" => Some(OutputFormat::EPUB),
-        _ => None,
-    }
+    log_file.map_or_else(String::new, |file| plain(&file.read_tail(MAX_DISPLAY_BYTES)))
 }
 
 pub(super) fn prepare_task(s: &Session, action: &str, explicit_input: Option<&Path>) -> Result<Task, CmdError> {
@@ -171,8 +165,8 @@ pub(super) fn prepare_task(s: &Session, action: &str, explicit_input: Option<&Pa
     let settings = &s.mardok.settings;
     match action {
         "parse" | "import" => {
-            let input_format = parse_input_format(input).ok_or_else(|| failed("DOCX, ODT, JSON, IDML or DesignCraft input required"))?;
-            let formats: Vec<OutputFormat> = settings.formats.iter().filter_map(|f| parse_output_format(f)).collect();
+            let input_format = input_format(input).ok_or_else(|| failed("DOCX, ODT, JSON, IDML, DesignCraft or AsciiDoc input required"))?.to_owned();
+            let formats: Vec<String> = settings.formats.iter().filter(|f| super::FORMATS.contains(&f.as_str())).cloned().collect();
             if formats.is_empty() {
                 return Err(failed("Select at least one output format"));
             }
@@ -227,7 +221,6 @@ pub(super) fn start(s: &mut Session, action: &str, explicit_input: Option<&Path>
             let _ = sender.send(result);
         })
         .map_err(failed)?;
-    // Drop and remove the previous temporary log file before tracking the new action.
     s.mardok.log_file = None;
     s.mardok.job = Some(Job { receiver, _handle: handle });
     s.mardok.action = Some(action.into());
@@ -267,173 +260,121 @@ fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
     }
 }
 
-fn truncate_output(text: String) -> (String, bool) {
-    if text.len() <= MAX_OUTPUT {
-        return (text, false);
-    }
-    let mut end = MAX_OUTPUT;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    (text[..end].to_owned(), true)
-}
-
 fn execute(task: Task) -> JobResult {
-    match task {
-        Task::Parse { input, input_format, journal, formats } => run_parse(&input, input_format, &journal, &formats),
-        Task::Semantic { article_json, journal } => run_semantic(&article_json, &journal),
-        Task::References { article_json, journal } => run_references(&article_json, &journal),
-        Task::Structure { paths } => run_structure(&paths),
+    let parsing = matches!(task, Task::Parse { .. });
+    let mut result = invoke(|command| task.configure(command));
+    if parsing && result.success {
+        let logs = result.log_file.as_ref().map_or_else(String::new, |file| file.read_tail(MAX_OUTPUT as u64));
+        let counts = progress_counts(&logs);
+        result.report["errors"] = counts["errors"].clone();
+        result.report["warnings"] = counts["warnings"].clone();
     }
+    result
 }
 
-fn run_parse(input: &Path, input_format: InputFormat, journal: &str, formats: &[OutputFormat]) -> JobResult {
-    let (result, progress) = mardok_core::progress::capture(|| -> Result<(), String> {
-        let article = mardok_parser::parse_from(input, journal, input_format).map_err(|e| format!("{e:#}"))?;
-        let work_dir = mardok_core::config::get_work_dir(&article.metadata.journal.acronim, &article.metadata.id);
-        std::fs::create_dir_all(&work_dir).map_err(|e| format!("Failed to create output directory {}: {e}", work_dir.display()))?;
-        write_outputs(&article, formats)
-    });
-    let mut raw = progress.join("\n");
-    if !raw.is_empty() {
-        raw.push('\n');
-    }
-    match result {
-        Ok(()) => {
-            let (logs, truncated) = truncate_output(plain(&raw));
-            let report = report("parse", &logs);
-            finish_job(logs, report, true, truncated)
-        }
-        Err(error) => {
-            raw.push_str(&format!("[ERROR]\t{error}\n"));
-            let (logs, truncated) = truncate_output(plain(&raw));
-            let mut report = report("parse", &logs);
-            report["error"] = json!(error);
-            finish_job(logs, report, false, truncated)
-        }
-    }
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub(super) struct OutputPlan {
-    pub(super) direct: Vec<OutputFormat>,
-    pub(super) exports: Vec<ExportFormat>,
-    pub(super) keep_designcraft: bool,
-}
-
-pub(super) fn output_plan(formats: &[OutputFormat]) -> OutputPlan {
-    let mut direct = Vec::new();
-    let mut exports = Vec::new();
-    let mut keep_designcraft = false;
-    for &format in formats {
-        match format {
-            OutputFormat::DesignCraft => keep_designcraft = true,
-            OutputFormat::PDF => exports.push(ExportFormat::Pdf),
-            OutputFormat::IDML => exports.push(ExportFormat::Idml),
-            OutputFormat::EPUB => exports.push(ExportFormat::Epub),
-            other => direct.push(other),
-        }
-    }
-    OutputPlan { direct, exports, keep_designcraft }
-}
-
-fn write_outputs(article: &mardok_core::article::Article, formats: &[OutputFormat]) -> Result<(), String> {
-    let plan = output_plan(formats);
-    let run_direct = || -> Result<(), String> {
-        for format in plan.direct {
-            mardok_parser::parse_to(article, format).map_err(|e| format!("{e:#}"))?;
-        }
-        Ok(())
-    };
-    let run_layout = || -> Result<(), String> {
-        if !plan.keep_designcraft && plan.exports.is_empty() {
-            return Ok(());
-        }
-        export_formats(article, &plan.exports, plan.keep_designcraft).map_err(|e| format!("{e:#}"))
-    };
-    let (direct_res, layout_res) = rayon::join(run_direct, run_layout);
-    direct_res?;
-    layout_res?;
-    Ok(())
-}
-
-fn run_semantic(article_json: &Path, journal: &str) -> JobResult {
-    let (result, progress) = mardok_core::progress::capture(|| -> Result<String, String> {
-        let mut buffer = Validator::new().validate_config().render(&ALL_MESSAGES);
-        let article = mardok_parser::parse_from(article_json, journal, InputFormat::JSON).map_err(|e| format!("{e:#}"))?;
-        buffer.push_str(&Validator::new().validate(&article).render(&ALL_MESSAGES));
-        Ok(buffer)
-    });
-    match result {
-        Ok(rendered) => {
-            let (logs, truncated) = truncate_output(plain(&rendered));
-            let report = report("semantic", &logs);
-            finish_job(logs, report, true, truncated)
-        }
-        Err(error) => {
-            let mut combined = progress.join("\n");
-            if !combined.is_empty() {
-                combined.push('\n');
+impl Task {
+    pub(super) fn configure(&self, command: &mut Command) {
+        match self {
+            Self::Parse { input, input_format, journal, formats } => {
+                command
+                    .args(["parse", "--journal", journal, "--input-format", input_format, "--output-formats", &formats.join(","), "--"])
+                    .arg(input);
             }
-            combined.push_str(&format!("[ERROR]\t{error}\n"));
-            let (logs, truncated) = truncate_output(plain(&combined));
-            let report = json!({"complete": false, "error": error});
-            finish_job(logs, report, false, truncated)
-        }
-    }
-}
-
-fn run_references(article_json: &Path, journal: &str) -> JobResult {
-    let result = (|| -> Result<String, String> {
-        let journal_path = journals_dir().join(journal).join("config.toml");
-        let journal_meta = mardok_parser::journal::load_journal_metadata(&journal_path).map_err(|e| format!("{e:#}"))?;
-        let bytes = std::fs::read(article_json).map_err(|e| format!("Failed to read {}: {e}", article_json.display()))?;
-        let article: Value = serde_json::from_slice(&bytes).map_err(|e| format!("Invalid article JSON: {e}"))?;
-        let references_value = article.get("references").filter(|r| r.is_array()).ok_or_else(|| "Article JSON has no references array".to_owned())?;
-        let references: Vec<mardok_core::reference::Reference> =
-            serde_json::from_value(references_value.clone()).map_err(|e| format!("Invalid references JSON: {e}"))?;
-        let validator = ReferenceValidator::new().validate(&references, journal_meta.formatting.max_authors_display);
-        Ok(validator.render(&ALL_MESSAGES))
-    })();
-    match result {
-        Ok(rendered) => {
-            let (logs, truncated) = truncate_output(plain(&rendered));
-            let report = report("references", &logs);
-            finish_job(logs, report, true, truncated)
-        }
-        Err(error) => {
-            let (logs, truncated) = truncate_output(format!("[ERROR]\t{error}\n"));
-            let report = json!({"complete": false, "error": error});
-            finish_job(logs, report, false, truncated)
-        }
-    }
-}
-
-fn sps_counts(sps: &SpsReport) -> (u64, u64) {
-    (sps.errors() as u64, sps.warnings() as u64)
-}
-
-fn run_structure(paths: &[PathBuf]) -> JobResult {
-    let results: Vec<(u64, u64, String)> = paths
-        .par_iter()
-        .map(|xml| match mardok_validator::sps::validate::validate(ValidateOptions { xml_path: xml, legacy_dtd: false, packtools_findings: None }) {
-            Ok(r) => {
-                let (errors, warnings) = sps_counts(&r);
-                let text = mardok_validator::sps::validate::format_text(&r, xml);
-                (errors, warnings, text)
+            Self::Semantic { article_json, journal } => {
+                command.args(["semantic", "--journal", journal, "--"]).arg(article_json);
             }
+            Self::References { article_json, journal } => {
+                command.args(["references", "--journal", journal, "--"]).arg(article_json);
+            }
+            Self::Structure { paths } => {
+                command.args(["structure", "--"]).args(paths);
+            }
+        }
+    }
+}
+
+fn invoke(configure: impl FnOnce(&mut Command)) -> JobResult {
+    let result = (|| -> Result<JobResult, String> {
+        let logs = LogFile::write_temp("")?;
+        let report_file = LogFile::write_temp("")?;
+        let mut command = Command::new("mardok");
+        command.args(["automation", "--protocol", "1", "--report"]).arg(report_file.path());
+        configure(&mut command);
+        let execution = run_process(&mut command, &logs).and_then(|status| {
+            let report = read_report(report_file.path()).map_err(|error| format!("Mardok exited with {status}. {error}"))?;
+            if !status.success() || report["success"] != true {
+                return Err(report["error"].as_str().map_or_else(|| format!("Mardok exited with {status}"), str::to_owned));
+            }
+            Ok(report)
+        });
+        let (report, success) = match execution {
+            Ok(report) => (report, true),
             Err(error) => {
-                let message = format!("{error:#}");
-                (1, 0, format!("=== SPS validation: {} ===\nerror: {message}\n", xml.display()))
+                let mut file = OpenOptions::new().append(true).open(logs.path()).map_err(|e| e.to_string())?;
+                writeln!(file, "\n[ERROR]\t{error}").map_err(|e| e.to_string())?;
+                (json!({"complete": false, "error": error}), false)
             }
-        })
-        .collect();
-    let errors: u64 = results.iter().map(|(e, _, _)| *e).sum();
-    let warnings: u64 = results.iter().map(|(_, w, _)| *w).sum();
-    let raw_logs: String = results.iter().map(|(_, _, text)| text.as_str()).collect();
-    let (logs, truncated) = truncate_output(plain(&raw_logs));
-    let report = json!({"complete": !results.is_empty(), "errors": errors, "warnings": warnings});
-    finish_job(logs, report, true, truncated)
+        };
+        let truncated = std::fs::metadata(logs.path()).map_err(|e| e.to_string())?.len() > MAX_OUTPUT as u64;
+        Ok(JobResult { log_file: Some(logs), report, success, truncated })
+    })();
+    result.unwrap_or_else(|error| finish_job(format!("[ERROR]\t{error}\n"), json!({"complete": false, "error": error}), false, false))
+}
+
+fn run_process(command: &mut Command, logs: &LogFile) -> Result<ExitStatus, String> {
+    let output = OpenOptions::new().append(true).open(logs.path()).map_err(|e| e.to_string())?;
+    let sink = Mutex::new((output, 0usize));
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("Could not run mardok from PATH: {error}. Install Mardok with scripts/install in its repository."))?;
+    let stdout = child.stdout.take().ok_or_else(|| "Mardok stdout is unavailable".to_owned())?;
+    let stderr = child.stderr.take().ok_or_else(|| "Mardok stderr is unavailable".to_owned())?;
+    std::thread::scope(|scope| {
+        let stdout = scope.spawn(|| drain_output(stdout, &sink));
+        let stderr = scope.spawn(|| drain_output(stderr, &sink));
+        let status = child.wait().map_err(|e| e.to_string());
+        let stdout = stdout.join().map_err(|_| "Mardok stdout reader terminated".to_owned())?;
+        let stderr = stderr.join().map_err(|_| "Mardok stderr reader terminated".to_owned())?;
+        stdout?;
+        stderr?;
+        status
+    })
+}
+
+fn drain_output(mut source: impl Read, sink: &Mutex<(File, usize)>) -> Result<(), String> {
+    let mut buffer = [0u8; 8192];
+    loop {
+        let read = match source.read(&mut buffer) {
+            Ok(0) => return Ok(()),
+            Ok(read) => read,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error.to_string()),
+        };
+        let mut output = sink.lock().map_err(|e| e.to_string())?;
+        let keep = read.min((MAX_OUTPUT + 1).saturating_sub(output.1));
+        output.0.write_all(&buffer[..keep]).map_err(|e| e.to_string())?;
+        output.1 += keep;
+    }
+}
+
+pub(super) fn read_report(path: &Path) -> Result<Value, String> {
+    let file = File::open(path).map_err(|e| e.to_string())?;
+    if file.metadata().map_err(|e| e.to_string())?.len() > MAX_REPORT_BYTES {
+        return Err("Mardok returned an oversized automation report".into());
+    }
+    let report: Value = serde_json::from_reader(file.take(MAX_REPORT_BYTES))
+        .map_err(|error| format!("Mardok returned an invalid automation report: {error}. Update Mardok with scripts/install in its repository."))?;
+    if report["protocol"] != 1
+        || !report["success"].is_boolean()
+        || !report["complete"].is_boolean()
+        || (report["complete"] == true && (!report["errors"].is_u64() || !report["warnings"].is_u64()))
+    {
+        return Err("Mardok returned an incompatible automation report. Update Mardok with scripts/install in its repository.".into());
+    }
+    Ok(report)
 }
 
 fn plain(text: &str) -> String {
@@ -443,46 +384,18 @@ fn plain(text: &str) -> String {
         .map_or_else(|| text.to_owned(), |re| re.replace_all(text, "").into_owned())
 }
 
-pub(super) fn report(action: &str, stdout: &str) -> Value {
-    if matches!(action, "structure" | "xml") {
-        let decoded: Result<Vec<Value>, _> = serde_json::Deserializer::from_str(stdout).into_iter::<Value>().collect();
-        let Ok(reports) = decoded else {
-            return json!({"complete": false, "error": "Mardok returned an invalid structure report"});
-        };
-        let complete = !reports.is_empty()
-            && reports.iter().all(|r| r["findings"].as_array().is_some_and(|f| f.iter().all(Value::is_object)) || r["error"].is_string());
-        if !complete {
-            return json!({"complete": false, "error": "Mardok returned an invalid structure report"});
-        }
-        let errors: u64 = reports
-            .iter()
-            .map(|report| {
-                let finding_errors = report
-                    .get("findings")
-                    .and_then(Value::as_array)
-                    .map_or(0, |f| f.iter().filter(|finding| finding["severity"] == "error").count() as u64);
-                finding_errors + u64::from(report["error"].is_string())
-            })
-            .sum();
-        let warnings: u64 = reports.iter().filter_map(|report| report["warnings"].as_u64()).sum();
-        return json!({"complete": true, "errors": errors, "warnings": warnings});
-    }
+fn progress_counts(stdout: &str) -> Value {
     let mut errors = 0u64;
     let mut warnings = 0u64;
-    let mut tagged = 0usize;
     for line in plain(stdout).lines() {
         let trimmed = line.trim_start();
         if trimmed.starts_with("[ERROR]") {
             errors += 1;
-            tagged += 1;
         } else if trimmed.starts_with("[WARNING]") {
             warnings += 1;
-            tagged += 1;
-        } else if trimmed.starts_with("[INFO]") || trimmed.starts_with("[OK]") {
-            tagged += 1;
         }
     }
-    json!({"complete": action == "parse" || tagged > 0, "errors": errors, "warnings": warnings})
+    json!({"errors": errors, "warnings": warnings})
 }
 
 pub(super) fn poll(state: &mut State) -> bool {
@@ -515,5 +428,35 @@ pub(super) fn poll(state: &mut State) -> bool {
             state.job = None;
             true
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn subprocess_output_is_drained_and_bounded_for_both_streams() {
+        const CHILD: &str = "WORDCRAFT_MARDOK_OUTPUT_TEST";
+        if std::env::var_os(CHILD).is_some() {
+            let output = vec![b'x'; MAX_OUTPUT + 8192];
+            std::io::stdout().write_all(&output).unwrap();
+            std::io::stderr().write_all(&output).unwrap();
+            return;
+        }
+        let logs = LogFile::write_temp("").unwrap();
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command.args(["--exact", "mardok::process::tests::subprocess_output_is_drained_and_bounded_for_both_streams", "--nocapture"]).env(CHILD, "1");
+        assert!(run_process(&mut command, &logs).unwrap().success());
+        let bytes = std::fs::metadata(logs.path()).unwrap().len();
+        assert!(bytes > 0 && bytes <= (MAX_OUTPUT + 1) as u64);
+        assert!(read_report(logs.path()).is_err());
+    }
+
+    #[test]
+    fn missing_executable_reports_installation_instructions() {
+        let logs = LogFile::write_temp("").unwrap();
+        let mut command = Command::new(logs.path().join("missing-mardok"));
+        assert!(run_process(&mut command, &logs).unwrap_err().contains("Install Mardok"));
     }
 }

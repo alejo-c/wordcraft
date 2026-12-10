@@ -10,7 +10,7 @@ use crate::{CmdError, CmdResult, CommandSpec, Session, p};
 mod process;
 
 pub const FORMATS: [&str; 8] = ["json", "html", "scielo-xml", "scielo-markup", "designcraft", "pdf", "idml", "epub"];
-pub const INPUT_EXTENSIONS: &[&str] = &["docx", "odt", "json", "idml", "designcraft"];
+pub const INPUT_EXTENSIONS: &[&str] = &["docx", "odt", "json", "idml", "designcraft", "adoc", "asciidoc"];
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Settings {
@@ -135,7 +135,7 @@ impl State {
         let stem = input.file_stem()?.to_string_lossy();
         #[cfg(not(target_arch = "wasm32"))]
         {
-            Some(process::work_directory(&self.settings.journal, &stem))
+            process::work_directory(&self.settings.journal, &stem)
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -246,6 +246,7 @@ fn input_format(path: &Path) -> Option<&'static str> {
         "json" => Some("json"),
         "idml" => Some("idml"),
         "designcraft" => Some("designcraft"),
+        "adoc" | "asciidoc" => Some("asciidoc"),
         _ => None,
     }
 }
@@ -253,7 +254,7 @@ fn input_format(path: &Path) -> Option<&'static str> {
 fn parse_disabled(s: &Session) -> Option<&'static str> {
     base_disabled(s).or_else(|| {
         if s.path.as_deref().and_then(input_format).is_none() {
-            Some("Parsing requires a DOCX, ODT, JSON, IDML or DesignCraft document")
+            Some("Parsing requires a DOCX, ODT, JSON, IDML, DesignCraft or AsciiDoc document")
         } else if s.dirty {
             Some("Save the document before parsing; Mardok reads the file on disk")
         } else if s.mardok.settings.formats.is_empty() {
@@ -379,7 +380,7 @@ fn parse(s: &mut Session, v: &Value) -> CmdResult {
 fn import(s: &mut Session, v: &Value) -> CmdResult {
     let path = expand_home(p::req_str(v, "path")?);
     if input_format(&path).is_none() {
-        return Err(CmdError::Params("Import requires a DOCX, ODT, JSON, IDML or DesignCraft file".into()));
+        return Err(CmdError::Params("Import requires a DOCX, ODT, JSON, IDML, DesignCraft or AsciiDoc file".into()));
     }
     start(s, "import", v)
 }
@@ -424,5 +425,5 @@ fn start(s: &mut Session, action: &str, v: &Value) -> CmdResult {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;

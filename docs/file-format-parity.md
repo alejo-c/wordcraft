@@ -1,5 +1,7 @@
 # File-format parity with Microsoft Word
 
+Status: 2026-12-10. Local Mardok imports include AsciiDoc and use the installed CLI with explicit selected outputs. Ordinary document-opening formats are unchanged. Native acceptance remains pending.
+
 > **2026-11-08:** `wordcraft-cli convert --strict` refuses a PDF or PNG that would draw an empty box for a character or leave out a picture, including those a DOCX names outside the file or not at all (#6005); never fetched.
 > **2026-11-05:** A Word template opened from the file manager starts a new document based on it, and is never saved over (#3433).
 > **2026-11-05:** Strict Open XML documents open with their shapes, text boxes, groups and canvases (#3548).
@@ -332,6 +334,8 @@ figure does not scan the unused paragraph suffix. Original synthetic scaling and
 cover this part of #3614. PDF layout, saved content and format-readiness estimates are unchanged.
 
 ## Revision history
+
+- 2026-12-10: Local Mardok imports include AsciiDoc through its installed CLI; document-opening contracts remain unchanged.
 
 > 2026-11-08 · `convert --strict` for PDF and PNG output, and the pictures a DOCX open leaves out are recorded (#6005); recorded in the progress log, readiness unchanged.
 

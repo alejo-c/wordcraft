@@ -1,5 +1,7 @@
 # WordCraft roadmap: milestones and what's next
 
+Status: 2026-12-10. Local Mardok integration uses native subprocesses and versioned reports. Reinstallation and desktop acceptance remain pending; see docs/mardok.md.
+
 Status: 2026-12-05. Helix Normal and Select prioritize modal shortcuts, while native fallback and Insert shortcuts remain available. Leaving Insert preserves the caret position. Interactive acceptance remains pending.
 
 Status: 2026-12-03. Web Layout retains visible 1:1 stand-in tiles across rerenders, prefetches adjacent rows, and skips PageView base rasters. Native acceptance remains for operator verification.
@@ -95,6 +97,8 @@ Charts and SmartArt editing, the Draw tab, `.doc` writing, PDF Reflow, the remai
 languages, screen-reader access, ecosystem decisions (VBA, add-ins, cloud), an in-app assistant.
 
 ## Revision history
+
+- 2026-12-10: Mardok runs through the installed CLI with selected outputs, compact validation reports and bounded logs; native acceptance pending.
 
 - 2026-12-05: Reserve Helix shortcuts before native child-window dispatch and preserve the caret position when leaving Insert; interactive acceptance pending.
 - 2026-12-03: Prevent Web Layout canvas jitter on edits, paragraph style changes, and scrolling by skipping PageView base rasters and keeping 1:1 stand-in tiles; native acceptance pending.

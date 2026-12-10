@@ -1,5 +1,7 @@
 # WordCraft roadmap
 
+Status: 2026-12-10. Local Mardok integration uses the PATH executable and versioned reports without linking DesignCraft. Reinstallation and desktop acceptance remain pending.
+
 Status: 2026-12-05. Local Helix shortcut priority covers Normal and Select; leaving Insert preserves the insertion position. Interactive acceptance remains pending.
 
 Status: 2026-12-03. Web Layout skips PageView base rasters, retains visible 1:1 stand-in tiles across edits, and prefetches adjacent rows. Native acceptance requires operator verification.
@@ -170,6 +172,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
    (20–30 h).
 
 ## Progress log
+- 2026-12-10: Mardok uses a versioned subprocess contract, preserving selected exports and validation while removing linked publishing dependencies.
 - 2026-12-04: Restored local Helix movement in native document windows and prevented Insert-command text leakage.
 - 2026-11-17: Moved Spotlight badges into a dedicated gutter beside each page.
 
@@ -1004,6 +1007,8 @@ MATH glyphs that reference the same construction now share its immutable variant
 - 2026-10-15: Find opens Navigation on Results; editing the query restores Results after manual Headings/Pages navigation. Typed and selected-text searches retain document contents (#2096).
 
 ## Revision history
+
+- 2026-12-10: Migrated local Mardok integration to the PATH executable and exposed AsciiDoc imports; reinstallation and desktop acceptance pending.
 
 - 2026-12-05: Helix shortcut captures precede native child-window dispatch; Normal and Select prioritize Helix, and leaving Insert preserves the caret position. Interactive acceptance pending.
 - 2026-12-04: Helix accepts native document-window scopes, with navigation and Insert regression coverage; interactive acceptance pending.

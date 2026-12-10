@@ -11,3 +11,4 @@ Format: one line per completed task, newest last, at most twenty words.
 - Restored Helix navigation in native document windows and prevented command letters leaking into Insert mode.
 - Fixed Helix shortcut priority in Normal and Select while preserving native fallback and Insert shortcuts.
 - Helix mode changes keep the insertion position instead of stepping to the previous character.
+- Replaced linked Mardok and DesignCraft dependencies with PATH subprocesses, preserving selected outputs, validation, bounded logs and AsciiDoc imports.

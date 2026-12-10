@@ -37,7 +37,7 @@ note: function defined here
 
 ## Deferred / low priority
 
-- Verify Mardok Import Article on desktop for DOCX, ODT, JSON, IDML and DesignCraft, including cancellation and subsequent validation.
+- After running scripts/install in ../../mardok, verify desktop Mardok imports including AsciiDoc, selected exports, cancellation, validation and Logs.
 - Investigate the quality gate failures tracked in docs/roadmap.md, including Fit One Page, continuous-view navigation, ODT frame anchoring and language-pack rules.
 - Investigate RTL template-caption alignment and U+3002 glyph coverage in backstage::tests::rtl_template_titles_are_right_aligned and theme::tests::interface_symbols_have_glyphs. See docs/spotlight.md.
 - Align Spotlight tests and documentation with custom's disabled-by-default preference; two Spotlight regressions currently assume enabled.
