@@ -1,6 +1,6 @@
 # File-format parity with Microsoft Word
 
-Status: 2026-12-10. Local Mardok imports include AsciiDoc and use the installed CLI with explicit selected outputs. Ordinary document-opening formats are unchanged. Native acceptance remains pending.
+Status: 2026-12-11. Local Mardok exports AsciiDoc from DOCX and converts DOCX/AsciiDoc in either direction. Ordinary document-opening formats are unchanged. Native acceptance remains pending.
 
 > **2026-11-08:** `wordcraft-cli convert --strict` refuses a PDF or PNG that would draw an empty box for a character or leave out a picture, including those a DOCX names outside the file or not at all (#6005); never fetched.
 > **2026-11-05:** A Word template opened from the file manager starts a new document based on it, and is never saved over (#3433).
@@ -334,6 +334,8 @@ figure does not scan the unused paragraph suffix. Original synthetic scaling and
 cover this part of #3614. PDF layout, saved content and format-readiness estimates are unchanged.
 
 ## Revision history
+
+- 2026-12-11: Add Mardok AsciiDoc export, DOCX/AsciiDoc conversion and generated-path reporting through the installed CLI.
 
 - 2026-12-10: Local Mardok imports include AsciiDoc through its installed CLI; document-opening contracts remain unchanged.
 

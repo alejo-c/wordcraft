@@ -88,6 +88,10 @@ pub(crate) enum AfterPick {
     Font,
     MardokXml,
     MardokImport,
+    MardokConvert {
+        command: String,
+        params: Value,
+    },
     /// Import the picked Word bibliography file (`b:Sources`: Word's `Sources.xml`) into the
     /// document through Manage Sources (#2640).
     #[cfg(not(target_arch = "wasm32"))]
@@ -282,6 +286,10 @@ impl WordApp {
     /// Do what the dialog was for with the picked path (`None`: the user cancelled).
     pub(crate) fn finish_pick(&mut self, after: AfterPick, picked: Option<String>) -> Result<Value, String> {
         match after {
+            AfterPick::MardokConvert { command, params } => {
+                let Some(path) = picked else { return Ok(json!({"cancelled": true})) };
+                self.run(&command, json!({"path": path, "wait": params.get("wait").and_then(Value::as_bool).unwrap_or(false)}))
+            }
             AfterPick::MardokImport => {
                 let Some(path) = picked else { return Ok(json!({"cancelled": true})) };
                 self.run("mardok.import", json!({"path": path}))

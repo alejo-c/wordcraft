@@ -80,6 +80,12 @@ pub(crate) fn ribbon(row: &mut RibbonRow<'_>, app: &mut WordApp) {
         });
         action(ui, app, "mardok.xml", "Validate XML File…");
     });
+    row.group(RibbonGroup::new("Mardok Conversion", tl!("Conversion"), IconId::new("export").into()), |ui| {
+        Stack::new().gap(Gap::Tight).show(ui, |ui, _| {
+            action(ui, app, "mardok.toAsciiDoc", "DOCX to AsciiDoc…");
+            action(ui, app, "mardok.toDocx", "AsciiDoc to DOCX…");
+        });
+    });
     row.group(RibbonGroup::new("Mardok Results", tl!("Results"), IconId::new("info").into()), |ui| {
         Button::command(CommandRef::with_params("mardok.panel", json!({"value": true}))).label(tl!("Logs")).show(ui);
     });
@@ -95,6 +101,7 @@ fn format_label(format: &str) -> &'static str {
         "pdf" => "PDF",
         "idml" => "IDML",
         "epub" => "EPUB",
+        "asciidoc" => "AsciiDoc",
         _ => "",
     }
 }
@@ -176,7 +183,11 @@ fn results(app: &mut WordApp, ui: &mut egui::Ui) {
     if let Some(path) = &app.session.mardok.input {
         Text::new(format!("{}: {}", tl!("Input"), path.display())).show(ui);
     }
+    if let Some(output) = app.session.mardok.report["output"].as_str() {
+        Text::new(format!("{}: {output}", tl!("Converted file"))).show(ui);
+    }
     if let Some(input) = app.session.mardok.article_input(app.session.path.as_deref())
+        && !matches!(app.session.mardok.action.as_deref(), Some("toAsciiDoc" | "toDocx"))
         && !app.session.mardok.input.as_ref().is_some_and(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("xml")))
     {
         if let Some(dir) = app.session.mardok.output_directory(input) {
@@ -287,14 +298,48 @@ mod tests {
         app.run("ui.tab", json!({"tab": "Mardok"})).unwrap();
         let mut harness = crate::test_harness::builder().with_size(egui::vec2(1600.0, 1000.0)).build_eframe(|_| app);
         harness.run_steps(4);
+        harness.get_by_role_and_label(Role::CheckBox, "All").click();
+        harness.run_steps(4);
         harness.get_by_role_and_label(Role::CheckBox, "All").focus();
         harness.key_press(egui::Key::Space);
         harness.run_steps(4);
         assert!(harness.state().session.mardok.settings.formats.is_empty());
-        harness.get_by_role_and_label(Role::CheckBox, "JSON").click();
+        harness.get_by_role_and_label(Role::CheckBox, "AsciiDoc").focus();
+        harness.key_press(egui::Key::Space);
         harness.run_steps(4);
-        assert!(harness.state().session.mardok.settings.formats.iter().any(|f| f == "json"));
+        assert!(harness.state().session.mardok.settings.formats.iter().any(|f| f == "asciidoc"));
         assert!(harness.get_by_role_and_label(Role::Button, "Parse Article").accesskit_node().is_disabled());
+    }
+
+    #[test]
+    fn conversion_pickers_open_by_keyboard_and_cancellation_preserves_unsaved_work() {
+        use craft::host::{Host, Picked, ScriptedFiles};
+        use std::sync::Arc;
+
+        let files = Arc::new(ScriptedFiles::held());
+        let host = Host::builder(crate::APP).files(files.clone()).build();
+        let mut app =
+            WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default()).with_host(Arc::new(host));
+        app.run("text.insert", json!({"text": "Unsaved article"})).unwrap();
+        app.run("mardok.settings", json!({"journal": "test", "formats": []})).unwrap();
+        app.run("ui.tab", json!({"tab": "Mardok"})).unwrap();
+        let before = app.session.doc.clone();
+        let mut harness = crate::test_harness::builder().with_size(egui::vec2(1600.0, 1000.0)).build_eframe(|_| app);
+        harness.run_steps(4);
+        for label in ["DOCX to AsciiDoc…", "AsciiDoc to DOCX…"] {
+            let button = harness.get_by_role_and_label(Role::Button, label);
+            assert!(!button.accesskit_node().is_disabled());
+            button.focus();
+            harness.key_press(egui::Key::Enter);
+            harness.run_steps(4);
+            assert!(harness.state().file_dialog_open());
+            files.answer(Picked::Cancelled);
+            harness.run_steps(4);
+            assert!(!harness.state().file_dialog_open());
+            assert!(harness.state().session.doc.same_content(&before));
+            assert!(harness.state().session.dirty);
+            assert!(!harness.state().session.mardok.busy());
+        }
     }
 
     #[test]

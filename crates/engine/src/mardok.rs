@@ -9,7 +9,7 @@ use crate::{CmdError, CmdResult, CommandSpec, Session, p};
 #[path = "io/mardok.rs"]
 mod process;
 
-pub const FORMATS: [&str; 8] = ["json", "html", "scielo-xml", "scielo-markup", "designcraft", "pdf", "idml", "epub"];
+pub const FORMATS: [&str; 9] = ["json", "html", "scielo-xml", "scielo-markup", "designcraft", "pdf", "idml", "epub", "asciidoc"];
 pub const INPUT_EXTENSIONS: &[&str] = &["docx", "odt", "json", "idml", "designcraft", "adoc", "asciidoc"];
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -21,7 +21,11 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { journal: String::new(), output_directory: None, formats: FORMATS.iter().map(|f| (*f).to_owned()).collect() }
+        Self {
+            journal: String::new(),
+            output_directory: None,
+            formats: FORMATS.iter().filter(|f| **f != "asciidoc").map(|f| (*f).to_owned()).collect(),
+        }
     }
 }
 
@@ -191,6 +195,14 @@ pub fn specs() -> Vec<CommandSpec> {
             .when(import_disabled)
             .params(r#"{"path": string, "wait"?: bool}"#)
             .pure(),
+        CommandSpec::new("mardok.toAsciiDoc", "DOCX to AsciiDoc…", "Mardok › Conversion", to_asciidoc)
+            .when(conversion_disabled)
+            .params(r#"{"path": string, "wait"?: bool}"#)
+            .pure(),
+        CommandSpec::new("mardok.toDocx", "AsciiDoc to DOCX…", "Mardok › Conversion", to_docx)
+            .when(conversion_disabled)
+            .params(r#"{"path": string, "wait"?: bool}"#)
+            .pure(),
         CommandSpec::new("mardok.semantic", "Validate Semantics", "Mardok › Validation", semantic)
             .when(validation_disabled)
             .params(r#"{"wait"?: bool}"#)
@@ -237,6 +249,10 @@ fn base_disabled(s: &Session) -> Option<&'static str> {
             None
         }
     })
+}
+
+fn conversion_disabled(s: &Session) -> Option<&'static str> {
+    external_disabled(s).or_else(|| if s.mardok.settings.journal.trim().is_empty() { Some("Choose a Mardok journal") } else { None })
 }
 
 fn input_format(path: &Path) -> Option<&'static str> {
@@ -385,6 +401,14 @@ fn import(s: &mut Session, v: &Value) -> CmdResult {
     start(s, "import", v)
 }
 
+fn to_asciidoc(s: &mut Session, v: &Value) -> CmdResult {
+    start(s, "toAsciiDoc", v)
+}
+
+fn to_docx(s: &mut Session, v: &Value) -> CmdResult {
+    start(s, "toDocx", v)
+}
+
 fn semantic(s: &mut Session, v: &Value) -> CmdResult {
     start(s, "semantic", v)
 }
@@ -408,7 +432,7 @@ fn references(s: &mut Session, v: &Value) -> CmdResult {
 fn start(s: &mut Session, action: &str, v: &Value) -> CmdResult {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let input = if matches!(action, "xml" | "import") { Some(expand_home(p::req_str(v, "path")?)) } else { None };
+        let input = if matches!(action, "xml" | "import" | "toAsciiDoc" | "toDocx") { Some(expand_home(p::req_str(v, "path")?)) } else { None };
         process::start(s, action, input.as_deref())?;
         if p::bool(v, "wait").unwrap_or(false) {
             while s.mardok.busy() {

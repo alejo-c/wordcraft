@@ -12,3 +12,4 @@ Format: one line per completed task, newest last, at most twenty words.
 - Fixed Helix shortcut priority in Normal and Select while preserving native fallback and Insert shortcuts.
 - Helix mode changes keep the insertion position instead of stepping to the previous character.
 - Replaced linked Mardok and DesignCraft dependencies with PATH subprocesses, preserving selected outputs, validation, bounded logs and AsciiDoc imports.
+- Added Mardok AsciiDoc export and DOCX/AsciiDoc conversion with native commands, filtered pickers and generated-path reporting.

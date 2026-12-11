@@ -1,41 +1,56 @@
 # Mardok integration symbols
 
-- INPUT_EXTENSIONS and input_format, crates/engine/src/mardok.rs:13 and :242, expose implemented article inputs including AsciiDoc.
+- FORMATS, INPUT_EXTENSIONS and input_format, crates/engine/src/mardok.rs:12, :13 and :258, expose article inputs and selected outputs including AsciiDoc.
   - Uses: path extensions.
   - Used by: import, parse gates, task preparation and the host file picker.
-- State::output_directory, crates/engine/src/mardok.rs:128, applies the discovery override or Mardok's reported work root.
+- State::output_directory, crates/engine/src/mardok.rs:132, applies the discovery override or Mardok's reported work root.
   - Uses: process::work_directory.
   - Used by: article_json, xml_files, status and the Logs panel.
 - LogFile, crates/engine/src/io/mardok.rs:20, owns private temporary logs and machine reports with cleanup on drop.
   - Uses: create_new, Unix private file mode, tail reads.
   - Used by: invoke, read_display_logs and State.
-- Task, crates/engine/src/io/mardok.rs:89, carries native paths, journal and explicit format arguments.
+- Task, crates/engine/src/io/mardok.rs:89, carries native paths, journal, explicit article formats and direct conversion direction.
   - Uses: Task::configure.
   - Used by: prepare_task, execute and argument regressions.
-- Paths and paths, crates/engine/src/io/mardok.rs:101 and :106, discover journals_dir and work_root through the installed CLI and cache successful results.
+- Paths and paths, crates/engine/src/io/mardok.rs:102 and :107, discover journals_dir and work_root through the installed CLI and cache successful results.
   - Uses: invoke and native confinement checks.
   - Used by: journals and work_directory.
-- prepare_task, crates/engine/src/io/mardok.rs:161, resolves imported/current article context and canonical input/output paths.
+- prepare_task, crates/engine/src/io/mardok.rs:162, resolves article context, canonical paths, AsciiDoc output compatibility and conversion direction.
   - Uses: input_format, State::article_json and State::xml_files.
   - Used by: start.
-- start, crates/engine/src/io/mardok.rs:202, starts a worker while preserving document edits and imported validation context.
+- start, crates/engine/src/io/mardok.rs:219, starts a worker while preserving document edits and imported validation context, including conversions.
   - Uses: prepare_task, execute, panic handling.
   - Used by: native registered Mardok commands.
-- execute and Task::configure, crates/engine/src/io/mardok.rs:263, invoke Mardok with separate arguments and explicit selected outputs.
+- execute and Task::configure, crates/engine/src/io/mardok.rs:280 and :334, invoke Mardok with explicit outputs and combine article parsing with AsciiDoc conversion.
   - Uses: invoke and progress_counts.
   - Used by: start and format-selection regressions.
-- invoke, crates/engine/src/io/mardok.rs:296, runs the versioned automation contract and separates failed execution from completed findings.
+- convert, crates/engine/src/io/mardok.rs:359, runs direct DOCX/AsciiDoc conversion and verifies the expected output path before reporting completion.
+  - Uses: paths, Task::configure, run_process and progress_counts.
+  - Used by: execute for conversion commands and selected AsciiDoc exports.
+- invoke, crates/engine/src/io/mardok.rs:395, runs the versioned automation contract and separates failed execution from completed findings.
   - Uses: run_process, read_report and temporary files.
   - Used by: paths and execute.
-- run_process and drain_output, crates/engine/src/io/mardok.rs:324 and :347, drain both child pipes concurrently into bounded disk logs and wait for process completion.
+- run_process and drain_output, crates/engine/src/io/mardok.rs:423 and :446, drain both child pipes concurrently into bounded disk logs and wait for process completion.
   - Uses: scoped threads, shared log writer and std::process::Command.
   - Used by: invoke and subprocess regressions.
-- read_report, crates/engine/src/io/mardok.rs:363, rejects absent, malformed, oversized and incompatible machine reports.
+- read_report, crates/engine/src/io/mardok.rs:462, rejects absent, malformed, oversized and incompatible machine reports.
   - Uses: bounded JSON decoding and required protocol/count fields.
   - Used by: invoke and report regressions.
-- poll, crates/engine/src/io/mardok.rs:401, transfers results and sets failed, incomplete, completed-with-findings or completed outcomes.
+- poll, crates/engine/src/io/mardok.rs:500, transfers results and sets failed, incomplete, completed-with-findings or completed outcomes.
   - Uses: worker channel and compact report counts.
   - Used by: State::poll and wait=true commands.
-- Native regression modules, crates/engine/src/mardok/tests.rs:1 and crates/engine/src/io/mardok.rs:435, cover context, confinement, paths, reports, selected arguments, missing executables and pipe draining.
+- specs, conversion_disabled, to_asciidoc and to_docx, crates/engine/src/mardok.rs:187, :254, :404 and :408, register journal-gated conversion commands.
+  - Uses: external_disabled and start.
+  - Used by: engine automation and the Mardok ribbon.
+- WordApp::run, crates/ui-egui/src/app/commands.rs:41, opens filtered conversion pickers when native commands omit an input path.
+  - Uses: PickRequest and AfterPick::MardokConvert.
+  - Used by: desktop command dispatch.
+- AfterPick and WordApp::finish_pick, crates/ui-egui/src/file_dialogs.rs:65 and :287, retain conversion parameters through asynchronous selection and cancellation.
+  - Uses: WordApp::run.
+  - Used by: host file-picker completion.
+- ribbon, format_label and results, crates/ui-egui/src/mardok.rs:26, :94 and :162, expose AsciiDoc output, conversion actions and generated paths.
+  - Uses: registered Mardok commands and report.output.
+  - Used by: the native ribbon and Logs panel.
+- Native regression modules, crates/engine/src/mardok/tests.rs:1, crates/engine/src/io/mardok.rs:534 and crates/ui-egui/src/mardok.rs:240, cover context, conversion gates, confinement, reports, selected outputs, keyboard pickers and logs.
   - Uses: synthetic inputs, temporary directories and a child copy of the test executable.
   - Used by: native engine tests. Mardok CLI tests cover actual output files and aggregated translated XML findings.

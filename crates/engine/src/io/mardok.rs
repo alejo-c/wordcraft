@@ -88,6 +88,7 @@ pub(super) struct Job {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Task {
     Parse { input: PathBuf, input_format: String, journal: String, formats: Vec<String> },
+    Convert { input: PathBuf, input_format: String, journal: String, output_format: String },
     Semantic { article_json: PathBuf, journal: String },
     References { article_json: PathBuf, journal: String },
     Structure { paths: Vec<PathBuf> },
@@ -170,8 +171,24 @@ pub(super) fn prepare_task(s: &Session, action: &str, explicit_input: Option<&Pa
             if formats.is_empty() {
                 return Err(failed("Select at least one output format"));
             }
+            if formats.iter().any(|f| f == "asciidoc") && input_format != "docx" {
+                return Err(failed("AsciiDoc export requires DOCX input; deselect AsciiDoc for other article inputs"));
+            }
             let input = std::fs::canonicalize(input).map_err(failed)?;
             Ok(Task::Parse { input, input_format, journal: settings.journal.clone(), formats })
+        }
+        "toAsciiDoc" | "toDocx" => {
+            let expected = if action == "toAsciiDoc" { "docx" } else { "asciidoc" };
+            if input_format(input) != Some(expected) {
+                return Err(failed(if action == "toAsciiDoc" { "Choose a DOCX file" } else { "Choose an AsciiDoc (.adoc or .asciidoc) file" }));
+            }
+            let input = std::fs::canonicalize(input).map_err(failed)?;
+            Ok(Task::Convert {
+                input,
+                input_format: expected.into(),
+                journal: settings.journal.clone(),
+                output_format: if action == "toAsciiDoc" { "asciidoc" } else { "docx" }.into(),
+            })
         }
         "semantic" => {
             let path = s.mardok.article_json(input).ok_or_else(|| failed("Matching article JSON not found"))?;
@@ -229,7 +246,7 @@ pub(super) fn start(s: &mut Session, action: &str, explicit_input: Option<&Path>
         s.mardok.imported_input = explicit_input.map(Path::to_path_buf);
     } else if action == "parse" {
         s.mardok.imported_input = None;
-    } else if action != "xml" {
+    } else if !matches!(action, "xml" | "toAsciiDoc" | "toDocx") {
         s.mardok.input = s.mardok.article_input(s.path.as_deref()).map(Path::to_path_buf);
     }
     s.mardok.outcome = None;
@@ -261,6 +278,47 @@ fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
 }
 
 fn execute(task: Task) -> JobResult {
+    if let Task::Convert { .. } = &task {
+        return convert(&task);
+    }
+    if let Task::Parse { input, input_format, journal, formats } = &task
+        && formats.iter().any(|f| f == "asciidoc")
+    {
+        let conversion =
+            Task::Convert { input: input.clone(), input_format: input_format.clone(), journal: journal.clone(), output_format: "asciidoc".into() };
+        let remaining: Vec<_> = formats.iter().filter(|f| *f != "asciidoc").cloned().collect();
+        if remaining.is_empty() {
+            return convert(&conversion);
+        }
+        let mut parsed =
+            execute(Task::Parse { input: input.clone(), input_format: input_format.clone(), journal: journal.clone(), formats: remaining });
+        if !parsed.success {
+            return parsed;
+        }
+        let converted = convert(&conversion);
+        let logs = converted.log_file.as_ref().map_or_else(String::new, |file| file.read_tail(MAX_OUTPUT as u64));
+        if let Some(file) = &parsed.log_file {
+            let appended = OpenOptions::new().append(true).open(file.path()).and_then(|mut out| {
+                let remaining = (MAX_OUTPUT + 1) as u64 - out.metadata()?.len().min((MAX_OUTPUT + 1) as u64);
+                out.write_all(&logs.as_bytes()[..logs.len().min(remaining as usize)])
+            });
+            if let Err(error) = appended {
+                return finish_job(logs, json!({"complete": false, "error": error.to_string()}), false, false);
+            }
+        }
+        parsed.truncated |= converted.truncated
+            || parsed.log_file.as_ref().is_some_and(|file| std::fs::metadata(file.path()).is_ok_and(|m| m.len() > MAX_OUTPUT as u64));
+        if !converted.success {
+            parsed.success = false;
+            parsed.report = converted.report;
+        } else {
+            parsed.report["output"] = converted.report["output"].clone();
+            for key in ["errors", "warnings"] {
+                parsed.report[key] = json!(parsed.report[key].as_u64().unwrap_or(0) + converted.report[key].as_u64().unwrap_or(0));
+            }
+        }
+        return parsed;
+    }
     let parsing = matches!(task, Task::Parse { .. });
     let mut result = invoke(|command| task.configure(command));
     if parsing && result.success {
@@ -280,6 +338,11 @@ impl Task {
                     .args(["parse", "--journal", journal, "--input-format", input_format, "--output-formats", &formats.join(","), "--"])
                     .arg(input);
             }
+            Self::Convert { input, input_format, journal, output_format } => {
+                command
+                    .args(["parse", "article", "--journal", journal, "--input-format", input_format, "--output-formats", output_format, "--"])
+                    .arg(input);
+            }
             Self::Semantic { article_json, journal } => {
                 command.args(["semantic", "--journal", journal, "--"]).arg(article_json);
             }
@@ -291,6 +354,42 @@ impl Task {
             }
         }
     }
+}
+
+fn convert(task: &Task) -> JobResult {
+    let result = (|| -> Result<JobResult, String> {
+        let Task::Convert { input, journal, output_format, .. } = task else { return Err("Expected a conversion task".into()) };
+        let stem = input.file_stem().ok_or("Input has no filename")?;
+        let mut filename = stem.to_os_string();
+        filename.push(if output_format == "asciidoc" { ".adoc" } else { ".docx" });
+        let output = paths()?.work_root.join(journal).join(stem).join(filename);
+        let logs = LogFile::write_temp("")?;
+        let mut command = Command::new("mardok");
+        task.configure(&mut command);
+        let execution = run_process(&mut command, &logs).and_then(|status| {
+            if !status.success() {
+                return Err(format!("Mardok conversion exited with {status}"));
+            }
+            if !output.is_file() {
+                return Err(format!("Mardok did not create the converted file: {}", output.display()));
+            }
+            let mut report = progress_counts(&logs.read_tail(MAX_OUTPUT as u64));
+            report["complete"] = json!(true);
+            report["output"] = json!(output);
+            Ok(report)
+        });
+        let (report, success) = match execution {
+            Ok(report) => (report, true),
+            Err(error) => {
+                let mut file = OpenOptions::new().append(true).open(logs.path()).map_err(|e| e.to_string())?;
+                writeln!(file, "\n[ERROR]\t{error}").map_err(|e| e.to_string())?;
+                (json!({"complete": false, "error": error}), false)
+            }
+        };
+        let truncated = std::fs::metadata(logs.path()).map_err(|e| e.to_string())?.len() > MAX_OUTPUT as u64;
+        Ok(JobResult { log_file: Some(logs), report, success, truncated })
+    })();
+    result.unwrap_or_else(|error| finish_job(format!("[ERROR]\t{error}\n"), json!({"complete": false, "error": error}), false, false))
 }
 
 fn invoke(configure: impl FnOnce(&mut Command)) -> JobResult {

@@ -145,6 +145,8 @@ Before implementing file formats, codecs, protocols or reusable UI components, c
 - Mardok integration is a local feature. Read docs/mardok.md for its behavior, source locations and verification commands; upstream issue searches are unnecessary for local integration edits.
 - Mardok runs from PATH through its versioned automation command. Reinstall with scripts/install in ../../mardok after CLI contract changes. WordCraft's opening formats and Mardok's article inputs/outputs are separate contracts.
 - Keep Mardok external so WordCraft builds do not compile its DesignCraft dependencies or share its dependency pins. Do not invoke cargo at runtime.
+- Mardok's versioned automation rejects AsciiDoc output; direct DOCX/AsciiDoc conversion uses parse article. Keep other exports on automation. See docs/mardok.md.
+- Isolate Mardok export acceptance with XDG_CONFIG_HOME and a user-dirs.dirs Documents override under /tmp; never change HOME for tests.
 ## Local navigation
 - Find and Replace behavior and verification, docs/find-replace-formatting.md; symbol locations, docs/map/find-replace.md
 - Pending local work, TODO.md; existing custom plans, docs/TODO.md; completed work, PROGRESS.md and docs/PROGRESS.md

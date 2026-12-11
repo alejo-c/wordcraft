@@ -1,6 +1,6 @@
 # Mardok integration
 
-Status: 2026-12-10. Native integration runs Mardok from PATH with versioned reports. Reinstallation and desktop acceptance remain pending.
+Status: 2026-12-11. Native integration includes AsciiDoc export and direct DOCX/AsciiDoc conversion. Desktop acceptance remains pending.
 
 - WordCraft uses std::process::Command to execute mardok from PATH. Arguments are passed separately, with input paths after --; no shell or cargo invocation is used.
 - Mardok, its parser/validator and DesignCraft are absent from WordCraft's dependencies. The sibling Mardok checkout is needed only for developing the CLI contract.
@@ -14,7 +14,12 @@ Status: 2026-12-10. Native integration runs Mardok from PATH with versioned repo
 - SciELO Markup input is unsupported by the parser. HTML and SciELO XML remain output formats, not article input formats.
 - Validation and output discovery follow the imported article until Parse Article selects the current document again. Standalone XML validation preserves this imported article context.
 - Native automation calls mardok.import with path and optional wait=true; browser and confined automation retain the existing refusal.
-- Supported outputs: JSON, HTML, SciELO XML, SciELO Markup, DesignCraft, PDF, IDML and EPUB.
+- Supported outputs: JSON, HTML, SciELO XML, SciELO Markup, DesignCraft, PDF, IDML, EPUB and AsciiDoc. AsciiDoc starts deselected, preserving the existing default outputs for every article input.
+- AsciiDoc export requires DOCX input. Other article inputs with AsciiDoc selected fail before any export starts, with instructions to deselect it.
+- DOCX to AsciiDoc and AsciiDoc to DOCX open separate input pickers. Select a journal first; these actions ignore the selected article outputs and preserve the open document, unsaved edits and imported validation context.
+- Native commands mardok.toAsciiDoc and mardok.toDocx accept path and optional wait=true. Reports expose output as the generated file path, also shown in Logs.
+- The installed automation parser rejects AsciiDoc outputs. Direct conversions use mardok parse article with explicit input/output formats and the selected journal; successful exit and the expected output file are required. Output paths follow Mardok's reported work root, journal and input stem, producing .adoc or .docx. AsciiDoc to DOCX retains Mardok's embedded reference or journal-style defaults.
+- When article parsing also selects AsciiDoc, the existing versioned automation exports the other selected formats first, then direct conversion writes AsciiDoc. Combined logs remain bounded and either failure marks the action failed.
 - Mardok groups DesignCraft-backed outputs, builds the package once and exports in parallel with direct writers. Deselecting DesignCraft uses temporary packages and saves only selected outputs.
 - Semantic validation loads article JSON and runs config and article validation inside Mardok. Typed counts distinguish findings from execution failures.
 - References validation passes the article JSON directly. Mardok accepts its embedded references array or a standalone array; no extracted references file is required.
@@ -33,6 +38,7 @@ Status: 2026-12-10. Native integration runs Mardok from PATH with versioned repo
 ## Verification commands
 
 - Reusable native workflow: ~/code/scripts/wordcraft-mardok-verify.sh WORDCRAFT_DIR MARDOK_DIR. It retains logs and a staged development CLI under /tmp, runs targeted native/browser checks, and never installs the CLI or starts the app.
+- Isolated direct-conversion workflow: ~/code/scripts/wordcraft-asciidoc-verify.sh WORDCRAFT_DIR. It uses the installed Mardok, retains synthetic DOCX/AsciiDoc outputs and command reports under /tmp, and checks both conversion directions plus AsciiDoc-only article export.
 
 - `cargo check -p wordcraft-engine -p wordcraft-ui-egui`
 - `cargo clippy -p wordcraft-engine -p wordcraft-ui-egui --all-targets --features craft/screen-testing -- -D warnings`
@@ -44,6 +50,22 @@ Status: 2026-12-10. Native integration runs Mardok from PATH with versioned repo
 ## Symbol locations
 
 - Current adapter, task, report and regression locations are indexed in docs/map/mardok.md.
+
+## Revision history
+
+- 2026-12-11: Add AsciiDoc output and native DOCX/AsciiDoc conversion through the installed direct CLI contract.
+
+## AsciiDoc verification
+
+- Engine/UI checking and strict Clippy passed; existing manifest and unused-patch warnings remain.
+- Native Mardok engine and UI regressions passed, including AsciiDoc selection, direction/input gates, confinement and keyboard picker cancellation.
+- The filesystem-gateway regression, crate layering and WebAssembly library/test-target checks passed; existing browser test warnings remain.
+- The headless ribbon screenshot was inspected with its accessibility tree; AsciiDoc and both conversion buttons are exposed with their roles and names.
+- The isolated installed-CLI workflow passed both conversion directions and selected AsciiDoc article export, checking completed reports, generated paths and nonempty output files. Log: /tmp/wordcraft-asciidoc-acceptance-final.log.
+- Conversion fidelity still depends on Mardok: a synthetic round trip preserved bold/italic body text but omitted the title and rewrote heading/list representation.
+- Full CI passed formatting and workspace Clippy, then the sandbox denied control-test sockets. The native retry passed control tests and Mardok regressions, then stopped on the tracked proofing/navigation failures and an additional layout-cache assertion. The cache test passed alone; its full-suite failure remains unexplained. Logs: /tmp/wordcraft-asciidoc-ci.log, /tmp/wordcraft-asciidoc-ci-native.log and /tmp/wordcraft-asciidoc-layout-isolated.log.
+- Final Mardok UI tests passed using the test binary built by native CI, including the final picker-completion change. Log: /tmp/wordcraft-asciidoc-ui-final.log.
+- Native desktop acceptance remains pending.
 
 ## Revision history
 

@@ -1,6 +1,6 @@
 # Where WordCraft falls short of Word
 
-Status: 2026-12-10. Mardok subprocess integration removes build dependencies while preserving selected outputs and validation. Ranked Word gaps are unchanged; reinstallation and desktop acceptance remain pending.
+Status: 2026-12-11. Mardok includes AsciiDoc export and DOCX/AsciiDoc conversion. Ranked Word gaps are unchanged; desktop acceptance remains pending.
 
 Status: 2026-12-05. Local Helix shortcut priority covers Normal and Select, and leaving Insert preserves the caret position. Interactive acceptance remains pending. Ranked Word gaps are unchanged.
 
@@ -217,6 +217,8 @@ Table rows and cells inside `mc:AlternateContent` use the same selected-branch p
 Page Setup's margin, paper-size and document-grid number boxes scroll long text inside the field instead of enlarging the dialog (#5650). Readiness estimates unchanged. Accepted long margin values also stay inside the field after focus leaves; their accepted range, units and parsing are unchanged.
 
 ## Revision history
+
+- 2026-12-11: Add local Mardok AsciiDoc export and DOCX/AsciiDoc conversion; ranked Word gaps remain unchanged.
 
 - 2026-12-10: Mardok subprocess integration removes native publishing build dependencies; selected outputs and validation remain covered by regressions.
 

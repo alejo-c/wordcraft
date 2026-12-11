@@ -39,6 +39,18 @@ impl WordApp {
     /// Close, Envelopes, Labels and Finish & Merge on a document with unsaved changes first ask
     /// Save / Don't Save / Cancel, and the command runs once that is answered (`ui.saveChanges`).
     pub fn run(&mut self, id: &str, params: Value) -> Result<Value, String> {
+        if matches!(id, "mardok.toAsciiDoc" | "mardok.toDocx") && params.get("path").is_none() && command_enabled(self, id) {
+            let request = if id == "mardok.toAsciiDoc" {
+                PickRequest::open("mardokConversion").filter(tl!("Word document"), &["docx"])
+            } else {
+                PickRequest::open("mardokConversion").filter(tl!("AsciiDoc files"), &["adoc", "asciidoc"])
+            };
+            return match self.ask_file(request, file_dialogs::AfterPick::MardokConvert { command: id.into(), params }) {
+                file_dialogs::Asked::Done(result) => result,
+                file_dialogs::Asked::Pending => Ok(json!({"pending": "mardokConversion"})),
+                file_dialogs::Asked::Busy => Err(tl!("A file dialog is already open.").into()),
+            };
+        }
         if id == "mardok.import" && params.get("path").is_none() && command_enabled(self, id) {
             let request = PickRequest::open("mardokImport").filter(tl!("Article files"), wordcraft_engine::mardok::INPUT_EXTENSIONS);
             return match self.ask_file(request, file_dialogs::AfterPick::MardokImport) {

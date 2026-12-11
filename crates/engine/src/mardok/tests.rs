@@ -178,6 +178,8 @@ fn confined_automation_cannot_launch_mardok_or_read_its_results() {
         assert!(session.run("mardok.parse", &json!({})).is_err());
         assert!(session.run("mardok.import", &json!({"path": "article.json"})).is_err());
         assert!(session.run("mardok.xml", &json!({"path": "article.xml"})).is_err());
+        assert!(session.run("mardok.toAsciiDoc", &json!({"path": "article.docx"})).is_err());
+        assert!(session.run("mardok.toDocx", &json!({"path": "article.adoc"})).is_err());
         assert!(session.run("mardok.status", &json!({})).is_err());
         assert!(session.run("mardok.settings", &json!({"journal": "other"})).is_err());
         assert!(process::journals().is_empty());
@@ -272,6 +274,55 @@ fn deselecting_designcraft_and_pdf_exports_only_selected_formats() {
     let args: Vec<_> = command.get_args().collect();
     let selection = args.windows(2).find(|pair| pair[0] == "--output-formats").unwrap()[1];
     assert_eq!(selection, "designcraft,pdf");
+}
+
+#[test]
+fn asciidoc_export_accepts_docx_and_rejects_other_article_inputs_before_starting() {
+    let scratch = Scratch::new();
+    let mut session = Session::new(wordcraft_doc::Document::new());
+    session.run("mardok.settings", &json!({"journal": "test", "formats": ["json", "asciidoc"]})).unwrap();
+    let input = scratch.0.join("article.docx");
+    std::fs::write(&input, "").unwrap();
+    let task = process::prepare_task(&session, "import", Some(&input)).unwrap();
+    let process::Task::Parse { formats, .. } = task else { panic!("expected parse task") };
+    assert!(formats.iter().any(|f| f == "asciidoc"));
+    assert!(formats.iter().any(|f| f == "json"));
+    for extension in ["odt", "json", "idml", "designcraft", "adoc"] {
+        let input = scratch.0.join(format!("article.{extension}"));
+        assert!(session.run("mardok.import", &json!({"path": input})).unwrap_err().to_string().contains("AsciiDoc export requires DOCX"));
+        assert!(!session.mardok.busy());
+        assert!(session.mardok.imported_input.is_none());
+    }
+}
+
+#[test]
+fn conversions_select_their_own_direction_without_changing_article_context_or_unsaved_work() {
+    let scratch = Scratch::new();
+    let mut session = Session::new(wordcraft_doc::Document::new());
+    assert!(session.why_disabled("mardok.toAsciiDoc").is_some());
+    session.run("mardok.settings", &json!({"journal": "test", "formats": []})).unwrap();
+    session.run("text.insert", &json!({"text": "Unsaved document"})).unwrap();
+    session.mardok.imported_input = Some(scratch.0.join("imported.json"));
+    let before = session.doc.clone();
+    for (action, extension, expected_input, expected_output) in
+        [("toAsciiDoc", "DOCX", "docx", "asciidoc"), ("toDocx", "ADOC", "asciidoc", "docx"), ("toDocx", "AsciiDoc", "asciidoc", "docx")]
+    {
+        assert!(session.why_disabled(&format!("mardok.{action}")).is_none());
+        let input = scratch.0.join(format!("--artículo.v2 with spaces.{extension}"));
+        std::fs::write(&input, "").unwrap();
+        let task = process::prepare_task(&session, action, Some(&input)).unwrap();
+        let process::Task::Convert { input: prepared, input_format, output_format, .. } = task else { panic!("expected conversion task") };
+        assert_eq!(prepared, std::fs::canonicalize(input).unwrap());
+        assert_eq!(input_format, expected_input);
+        assert_eq!(output_format, expected_output);
+    }
+    for (command, input) in [("mardok.toAsciiDoc", "article.adoc"), ("mardok.toDocx", "article.docx")] {
+        assert!(session.run(command, &json!({"path": input})).is_err());
+    }
+    assert!(session.doc.same_content(&before));
+    assert!(session.dirty);
+    assert_eq!(session.mardok.imported_input, Some(scratch.0.join("imported.json")));
+    assert!(!session.mardok.busy());
 }
 
 #[test]

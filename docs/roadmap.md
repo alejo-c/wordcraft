@@ -1,6 +1,6 @@
 # WordCraft roadmap: milestones and what's next
 
-Status: 2026-12-10. Local Mardok integration uses native subprocesses and versioned reports. Reinstallation and desktop acceptance remain pending; see docs/mardok.md.
+Status: 2026-12-11. Local Mardok includes AsciiDoc export and DOCX/AsciiDoc conversion. Desktop acceptance remains pending; see docs/mardok.md.
 
 Status: 2026-12-05. Helix Normal and Select prioritize modal shortcuts, while native fallback and Insert shortcuts remain available. Leaving Insert preserves the caret position. Interactive acceptance remains pending.
 
@@ -97,6 +97,8 @@ Charts and SmartArt editing, the Draw tab, `.doc` writing, PDF Reflow, the remai
 languages, screen-reader access, ecosystem decisions (VBA, add-ins, cloud), an in-app assistant.
 
 ## Revision history
+
+- 2026-12-11: Add Mardok AsciiDoc output and direct conversion between DOCX and AsciiDoc; desktop acceptance pending.
 
 - 2026-12-10: Mardok runs through the installed CLI with selected outputs, compact validation reports and bounded logs; native acceptance pending.
 

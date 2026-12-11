@@ -3,6 +3,8 @@
 ## Pending
 
 - Install the updated Mardok CLI with scripts/install in ../../mardok, then verify import, selected exports, validation and Logs in WordCraft.
+  - Verify the AsciiDoc output checkbox and DOCX to AsciiDoc / AsciiDoc to DOCX pickers, including generated paths in Logs.
+  - Compare conversion fidelity: the installed Mardok's synthetic round trip omitted the document title and rewrote heading/list representation.
 
 - Verify Helix shortcut priority and caret mode changes in the native application and browser.
   - Check Normal/Select bindings, unbound native shortcuts, Insert shortcuts, and unchanged caret position when leaving Insert.
@@ -35,6 +37,12 @@
   - tests::page_down_and_up_never_stay_on_a_line_in_the_continuous_views stops moving backward in Draft.
   - Operator full CI log: /tmp/wordcraft-merge-ci.log; main baseline logs: /tmp/wordcraft-merge-main-page-tests.log and /tmp/wordcraft-merge-main-proofing-test.log.
   - Mardok migration engine verification reproduced these proofing and continuous-view failures; Mardok regressions passed. Log: /tmp/wordcraft-mardok-engine-tests.log.
+  - AsciiDoc native CI reproduced the proofing and continuous-view failures; control tests and Mardok regressions passed. Log: /tmp/wordcraft-asciidoc-ci-native.log.
+
+- Investigate session::layout::tests::layout_drops_stale_revision_slot_but_keeps_same_revision_mode under the full suite.
+  - AsciiDoc native CI failed its same-revision alternate-mode cache assertion; the isolated test passed. The cause is unknown.
+  - The layout source is unchanged by the AsciiDoc integration.
+  - Logs: /tmp/wordcraft-asciidoc-ci-native.log and /tmp/wordcraft-asciidoc-layout-isolated.log.
 
 - Investigate UI verification failures outside the scrolling change.
   - app::fonts::tests::interface_symbols_have_glyphs reports missing interface glyphs.
